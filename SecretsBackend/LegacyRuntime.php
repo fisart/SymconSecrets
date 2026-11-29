@@ -148,14 +148,23 @@ trait SecretsBackendLegacyRuntime
         return $origin.'/hook/secrets_frontend_'.$this->ReadPropertyInteger('FrontendInstanceID').'?authorize=1#legacy-return='.rawurlencode($ReturnPath);
     }
     /** Native browser-session integration; no old manager or old credential store is involved. */
-    public function IsNativePortalAuthenticated(string $ServerJSON = ''): bool
+    public function IsNativePortalAuthenticated(): bool
+    {
+        try {
+            return $this->IsNativePortalAuthenticatedWithContext(self::legacyServerJSON());
+        } catch (Throwable $error) {
+            return false;
+        }
+    }
+
+    public function IsNativePortalAuthenticatedWithContext(string $ServerJSON): bool
     {
         try {
             if (strlen($ServerJSON) > 16384) {
                 return false;
             }
             // On a cross-instance call the runtime may not carry the caller's HTTP globals.
-            $server = json_decode($ServerJSON === '' ? self::legacyServerJSON() : $ServerJSON, true, 8, JSON_THROW_ON_ERROR);
+            $server = json_decode($ServerJSON, true, 8, JSON_THROW_ON_ERROR);
             if (!is_array($server)) {
                 return false;
             }
