@@ -15,6 +15,13 @@ $store=(new ReflectionMethod(SecretsBackend::class,'nativeStore'))->invoke($back
 $sessionId=hash('sha256',explode('=',$request['cookie'],2)[1]);$before=$store->get($sessionId,'session');$head=$store->head();
 secExpect($invoke('portalAuthOptions')['data']===['authenticated'=>true],'Valid session did not skip passkey challenge.');
 secExpect($store->get($sessionId,'session')===$before&&$store->head()===$head,'Session reuse extended expiry or mutated the vault.');
+$explicit=['HTTP_HOST'=>'secrets.example.test','HTTP_COOKIE'=>$request['cookie'],'HTTPS'=>'on'];
+$_SERVER=[];
+secExpect($back->IsNativePortalAuthenticated()===false,'Absent HTTP context authenticated.');
+secExpect($back->IsNativePortalAuthenticated(json_encode($explicit,JSON_THROW_ON_ERROR))===true,'Valid browser session was lost across a module call.');
+secExpect($back->IsNativePortalAuthenticated(json_encode(array_replace($explicit,['HTTP_HOST'=>'wrong.example']),JSON_THROW_ON_ERROR))===false,'Wrong origin authenticated.');
+secExpect($back->IsNativePortalAuthenticated('{')===false,'Malformed request context authenticated.');
+secExpect($store->get($sessionId,'session')===$before&&$store->head()===$head,'Explicit context changed the session or vault.');
 secReject(static fn()=>$invoke('portalAuthOptions',['return'=>'https://evil.test']),'Authorization accepted arbitrary target data.');
 $request['cookie']='';$options=json_decode(json_encode($invoke('portalAuthOptions')['data']),true);
 secExpect(isset($options['challengeId'],$options['options']['challenge'])&&!isset($options['native'],$options['global'],$options['local'],$options['credentials']),'Compact sign-in loaded vault/dashboard data.');
