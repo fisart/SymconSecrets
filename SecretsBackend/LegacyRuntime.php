@@ -148,9 +148,25 @@ trait SecretsBackendLegacyRuntime
         return $origin.'/hook/secrets_frontend_'.$this->ReadPropertyInteger('FrontendInstanceID').'?authorize=1#legacy-return='.rawurlencode($ReturnPath);
     }
     /** Native browser-session integration; no old manager or old credential store is involved. */
-    public function IsNativePortalAuthenticated(): bool
+    public function IsNativePortalAuthenticated(string $ServerJSON = ''): bool
     {
-        try{$this->nativeApplication();$server=json_decode(self::legacyServerJSON(),true,8,JSON_THROW_ON_ERROR);$origin=$this->legacyOrigin($server);return $this->nativeApplication($origin)->portalAuthenticated(['cookie'=>(string)($server['HTTP_COOKIE']??''),'origin'=>$origin]);}catch(Throwable $error){return false;}
+        try {
+            if (strlen($ServerJSON) > 16384) {
+                return false;
+            }
+            // On a cross-instance call the runtime may not carry the caller's HTTP globals.
+            $server = json_decode($ServerJSON === '' ? self::legacyServerJSON() : $ServerJSON, true, 8, JSON_THROW_ON_ERROR);
+            if (!is_array($server)) {
+                return false;
+            }
+            $this->nativeApplication();
+            $origin = $this->legacyOrigin($server);
+            return $this->nativeApplication($origin)->portalAuthenticated([
+                'cookie' => (string)($server['HTTP_COOKIE'] ?? ''), 'origin' => $origin
+            ]);
+        } catch (Throwable $error) {
+            return false;
+        }
     }
     public function GetNativePortalLoginURL(string $ReturnPath,string $ServerJSON): string
     {
