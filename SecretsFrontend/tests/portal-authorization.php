@@ -18,9 +18,12 @@ secExpect($store->get($sessionId,'session')===$before&&$store->head()===$head,'S
 $explicit=['HTTP_HOST'=>'secrets.example.test','HTTP_COOKIE'=>$request['cookie'],'HTTPS'=>'on'];
 $_SERVER=[];
 secExpect($back->IsNativePortalAuthenticated()===false,'Absent HTTP context authenticated.');
-secExpect($back->IsNativePortalAuthenticated(json_encode($explicit,JSON_THROW_ON_ERROR))===true,'Valid browser session was lost across a module call.');
-secExpect($back->IsNativePortalAuthenticated(json_encode(array_replace($explicit,['HTTP_HOST'=>'wrong.example']),JSON_THROW_ON_ERROR))===false,'Wrong origin authenticated.');
-secExpect($back->IsNativePortalAuthenticated('{')===false,'Malformed request context authenticated.');
+$_SERVER=$explicit;
+secExpect($back->IsNativePortalAuthenticated()===true,'The original public entry point lost its in-process session context.');
+$_SERVER=[];
+secExpect($back->IsNativePortalAuthenticatedWithContext(json_encode($explicit,JSON_THROW_ON_ERROR))===true,'Valid browser session was lost across a module call.');
+secExpect($back->IsNativePortalAuthenticatedWithContext(json_encode(array_replace($explicit,['HTTP_HOST'=>'wrong.example']),JSON_THROW_ON_ERROR))===false,'Wrong origin authenticated.');
+secExpect($back->IsNativePortalAuthenticatedWithContext('{')===false,'Malformed request context authenticated.');
 secExpect($store->get($sessionId,'session')===$before&&$store->head()===$head,'Explicit context changed the session or vault.');
 secReject(static fn()=>$invoke('portalAuthOptions',['return'=>'https://evil.test']),'Authorization accepted arbitrary target data.');
 $request['cookie']='';$options=json_decode(json_encode($invoke('portalAuthOptions')['data']),true);
