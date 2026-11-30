@@ -256,8 +256,8 @@ final class SecretsBackendNativePeer
         if($m['kind']==='OWNER_OFFER'&&isset($current['state']['native']['sharedGlobal']))throw new RuntimeException('Shared Global does not accept single-owner offers.');
         if($m['kind']==='OWNER_OFFER')return $this->receiveOwnerOffer($m,$payload,$peer,$current,$digest);
         if($m['kind']==='MESH_STATUS'){
-            self::exact($payload,['format']);if(!in_array($payload['format'],[SecretsBackendMeshStatus::FORMAT,SecretsBackendMeshStatus::DETAILS,SecretsBackendMeshStatus::MAILBOX],true)||!self::shared($peer)||$peer['state']!=='ACTIVE')throw new RuntimeException('Wrong mesh status scope.');
-            return $this->reply($m,$peer['descriptor'],$digest,['status'=>'MESH_STATUS','report'=>$this->meshReport($current['state'],$payload['format']!==SecretsBackendMeshStatus::FORMAT,$payload['format']===SecretsBackendMeshStatus::MAILBOX)]);
+            self::exact($payload,['format']);if(!in_array($payload['format'],[SecretsBackendMeshStatus::FORMAT,SecretsBackendMeshStatus::DETAILS,SecretsBackendMeshStatus::MAILBOX,SecretsBackendMeshStatus::REFERENCES],true)||!self::shared($peer)||$peer['state']!=='ACTIVE')throw new RuntimeException('Wrong mesh status scope.');
+            return $this->reply($m,$peer['descriptor'],$digest,['status'=>'MESH_STATUS','report'=>$this->meshReport($current['state'],$payload['format']!==SecretsBackendMeshStatus::FORMAT,in_array($payload['format'],[SecretsBackendMeshStatus::MAILBOX,SecretsBackendMeshStatus::REFERENCES],true))]);
         }
         if($m['kind']==='HEALTH'){
             self::exact($payload,['format']);if($payload['format']!==SecretsBackendNativeHealth::FORMAT||!self::shared($peer))throw new RuntimeException('Wrong health protocol or sharing scope.');
@@ -281,8 +281,8 @@ final class SecretsBackendNativePeer
             $local=SecretsBackendNativeHealth::stamp($current['state']);
             if(SecretsBackendNativeStore::canonical($local['clock'])===SecretsBackendNativeStore::canonical($payload['merge']['clock'])&&!hash_equals($local['digest'],self::digest($payload['merge'])))throw new RuntimeException('Global history differs for the same version clock.');
         }
-        $normalized=SecretsBackendTree::parseBounded(SecretsBackendCodec::json(SecretsBackendTree::value($payload['node'])),$this->store->metadata()['capacityBytes']);
-        if(self::digest($normalized)!==self::digest($payload['node']))throw new RuntimeException('Invalid typed peer tree.');
+        SecretsBackendTree::validateTyped($payload['node'],$this->store->metadata()['capacityBytes'],true);
+        if (!$shared && SecretsBackendTree::hasReferenceMetadata($payload['node'])) throw new RuntimeException('Secret references require a current shared Global connection.');
         $old=$current['state']['native']['received'][$payload['treeId']]??null;
         if($old!==null&&($old['owner']!==$m['sender']||$old['epoch']!==$payload['ownershipEpoch']))throw new RuntimeException('The old owner is no longer allowed to update this tree.');
         $cursor=($old['pairingId']??null)===$m['pairingId']?$old:null;

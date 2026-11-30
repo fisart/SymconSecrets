@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/NativePeer.php';
+require_once __DIR__.'/SecretReferences.php';
 
 /** OAuth refresh slots retain uncertainty; ordinary timeouts never authorize a fresh request. */
 final class SecretsBackendNativeEffects
@@ -28,6 +29,15 @@ final class SecretsBackendNativeEffects
     public static function targetWritable(array $state,array $provider): bool
     {
         if(($provider['refreshScope']??'')!=='local')return false;
+        try {
+            $refresh=SecretsBackendTree::at($state['vault']['local'],$provider['refreshPath']);
+            $result=SecretsBackendTree::at($state['vault'][$provider['resultScope']],$provider['resultPath']);
+            if ($refresh['type']!=='string'||$result['type']!=='object') return false;
+            foreach ($result['entries'] as $entry) {
+                if (in_array($entry['key'],[$provider['accessField'],'token_type','expires_at'],true)
+                    && $entry['node']['type']==='reference') return false;
+            }
+        } catch (InvalidArgumentException $error) { return false; }
         if(!in_array('global',[$provider['resultScope'],$provider['refreshScope']],true))return true;
         return $state['native']['globalWritable']&&($provider['targetGlobalTreeId']??'')===$state['native']['globalTreeId'];
     }
@@ -109,9 +119,20 @@ final class SecretsBackendNativeEffects
         if(!$success&&(!in_array($captured['httpStatus'],[400,401],true)||!in_array($r['error']??'', ['invalid_request','invalid_client','invalid_grant','unauthorized_client','unsupported_grant_type','invalid_scope'],true)))return $this->quarantine($effect,'AMBIGUOUS_PROVIDER_ERROR');
         if($success&&(!is_string($r['access_token']??null)||$r['access_token']===''||strlen($r['access_token'])>16384||isset($r['refresh_token'])&&(!is_string($r['refresh_token'])||$r['refresh_token']===''||strlen($r['refresh_token'])>16384)||isset($r['expires_in'])&&(!is_int($r['expires_in'])||$r['expires_in']<0||$r['expires_in']>31536000)))return $this->quarantine($effect,'INVALID_CAPTURED_TOKEN_RESPONSE');
         $this->mutate(static function($s)use($effect,$captured,$success,$r){$p=$s['native']['providers'][$effect['providerId']];if(!$p['active']||$p['activeEffect']!==$effect['id']||self::policyDigest($p)!==$effect['policyDigest']||!self::inputsMatch($s,$p,$effect))throw new RuntimeException('Captured provider completion was superseded.');
-            if($success){$record=SecretsBackendTree::value(SecretsBackendTree::at($s['vault'][$p['resultScope']],$p['resultPath']));if(!$record instanceof stdClass)throw new RuntimeException('Provider token destination changed type.');$record->{$p['accessField']}=$r['access_token'];if(isset($r['token_type'])&&is_string($r['token_type'])&&strlen($r['token_type'])<80)$record->token_type=$r['token_type'];if(isset($r['expires_in']))$record->expires_at=time()+$r['expires_in'];
-                SecretsBackendTree::edit($s['vault'][$p['resultScope']],$p['resultPath'],SecretsBackendTree::parse(SecretsBackendCodec::json($record)),'replace');
-                if(isset($r['refresh_token']))SecretsBackendTree::edit($s['vault'][$p['refreshScope']],$p['refreshPath'],SecretsBackendTree::parse(SecretsBackendCodec::json($r['refresh_token'])),'replace');
+            if ($success) {
+                $before = $s;
+                $fields = [$p['accessField']=>$r['access_token']];
+                if (isset($r['token_type']) && is_string($r['token_type']) && strlen($r['token_type'])<80) $fields['token_type']=$r['token_type'];
+                if (isset($r['expires_in'])) $fields['expires_at']=time()+$r['expires_in'];
+                $destination = &$s['vault'][$p['resultScope']];
+                $record = SecretsBackendTree::at($destination,$p['resultPath']);
+                $keys = array_column($record['entries'],'key');
+                foreach ($fields as $field=>$value) {
+                    SecretsBackendTree::edit($destination,[...$p['resultPath'],(string)$field],SecretsBackendTree::parse(SecretsBackendCodec::json($value)),in_array((string)$field,$keys,true)?'replace':'create');
+                }
+                unset($destination);
+                if (isset($r['refresh_token'])) SecretsBackendTree::edit($s['vault'][$p['refreshScope']],$p['refreshPath'],SecretsBackendTree::parse(SecretsBackendCodec::json($r['refresh_token'])),'replace');
+                SecretsBackendSecretReferences::guardMutation($before,$s,true);
                 $s['vault']['revision']=SecretsBackendCodec::increment($s['vault']['revision']);$s['native']['providers'][$p['id']]['refreshGeneration']=SecretsBackendCodec::increment($p['refreshGeneration']);
                 if($p['resultScope']==='global'||isset($r['refresh_token'])&&$p['refreshScope']==='global'){$s['stream']['globalRevision']=SecretsBackendCodec::increment($s['stream']['globalRevision']);$s=SecretsBackendNativePeer::queueGlobal($s);}
             }

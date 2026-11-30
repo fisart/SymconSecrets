@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/NativePeer.php';
+require_once __DIR__.'/SecretReferences.php';
 require_once __DIR__ . '/NativeLegacyHTTPS.php';
 require_once __DIR__.'/PeerWork.php';
 require_once __DIR__.'/../SecretsFrontend/ConnectDiscovery.php';
@@ -225,7 +226,12 @@ trait SecretsBackendNativeRuntime
         $store=$this->nativeStore();$store->rate('machine:'.hash('sha256',$CapabilityToken),120);$current=$store->read();$grant=$this->nativeCapability($current['state'],$CapabilityToken,$Scope,$path,false);
         $store->authorize('machine-read',hash('sha256',$Scope.':'.$PathJSON),$current,function(array $checked)use($CapabilityToken,$Scope,$path):void{$this->nativeCapability($checked['state'],$CapabilityToken,$Scope,$path,false);},['action'=>'machine-read','actor'=>$grant['id'],'target'=>$Scope.':'.$PathJSON]);
         $target=SecretsBackendNativeOperations::machineTarget($current['state'],$Scope);
-        return SecretsBackendCodec::json(['value'=>SecretsBackendTree::value(SecretsBackendTree::at($Scope==='global'?SecretsBackendSharedGlobal::available($current['state']):$target['node'],$path)),'revision'=>$target['revision']]);
+        $node = in_array($Scope,['global','local'],true)
+            ? (new SecretsBackendSecretReferences($current['state']))->read($Scope,$path,function(string $scope,array $source)use($current,$CapabilityToken):void{
+                $this->nativeCapability($current['state'],$CapabilityToken,$scope,$source,false);
+            },false,true)
+            : SecretsBackendTree::at($target['node'],$path);
+        return SecretsBackendCodec::json(['value'=>SecretsBackendTree::value($node),'revision'=>$target['revision']]);
     }
     public function WriteNativeSecret(string $CapabilityToken,string $Scope,string $PathJSON,string $ValueJSON,string $ExpectedRevision,string $Sequence,string $OperationID): string
     {
@@ -237,12 +243,14 @@ trait SecretsBackendNativeRuntime
         $digest=hash('sha256',SecretsBackendNativeStore::canonical([$Scope,$path,$ValueJSON,$ExpectedRevision,$Sequence]));
         if(($grant['lastWriteId']??'')===$OperationID){if(($grant['lastWriteDigest']??'')!==$digest)throw new RuntimeException('Machine operation ID reused with different bytes.');return SecretsBackendCodec::json(['committed'=>true,'operationId'=>$OperationID,'sequence'=>$Sequence]);}
         $store->change($current['head'],$OperationID,$digest,function(array $s)use($CapabilityToken,$Scope,$path,$ExpectedRevision,$Sequence,$node,$OperationID,$digest):array{
+            $before = $s;
             $g=$this->nativeCapability($s,$CapabilityToken,$Scope,$path,true);
             $target=SecretsBackendNativeOperations::machineTarget($s,$Scope);
             if($target['revision']!==$ExpectedRevision||$Sequence!==SecretsBackendCodec::increment($g['sequence']))throw new RuntimeException('Machine revision/sequence conflict.');
             if(!$target['writable'])throw new RuntimeException('The selected tree is frozen or owned by another vault.');
             if($target['kind']==='owned'){SecretsBackendTree::edit($s['native']['trees'][$target['treeId']]['node'],$path,$node,'replace');$s['native']['trees'][$target['treeId']]['revision']=SecretsBackendCodec::increment($target['revision']);$s=SecretsBackendNativePeer::queueOwned($s,$target['treeId']);}
             else SecretsBackendTree::edit($s['vault'][$Scope],$path,$node,'replace');
+            SecretsBackendSecretReferences::guardMutation($before,$s,true);
             $s['vault']['revision']=SecretsBackendCodec::increment($s['vault']['revision']);
             $s['native']['machines'][$g['id']]['sequence']=$Sequence;$s['native']['machines'][$g['id']]['lastWriteId']=$OperationID;$s['native']['machines'][$g['id']]['lastWriteDigest']=$digest;
             if($Scope==='global'){$s['stream']['globalRevision']=SecretsBackendCodec::increment($s['stream']['globalRevision']);$s=SecretsBackendNativePeer::queueGlobal($s);}return $s;

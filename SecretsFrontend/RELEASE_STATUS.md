@@ -1,8 +1,12 @@
 # Native Secrets — current release status
 
-Current branch release **5.4.6 build 23** on **migration/legacy-sec-replacement**. This is the native-only replacement preserving the original module GUID, SEC prefix and installed instance IDs.
+Current branch release **5.4.6 build 25** on **migration/legacy-sec-replacement**. This is the native-only replacement preserving the original module GUID, SEC prefix and installed instance IDs.
 
 The native vault is in production use. Supplied four-node reports record completed setup; the later Heartbeat Overview reports Production system, Vault ready, three synchronized connections and full Magic access. Production labels derive from the saved local unfrozen application-write grant, not audit certification. Production121, Heartbeat and Test Hermitage migration were owner-confirmed. Hermitage's native participation is observed; its final unchanged-SEC application acceptance is not separately recorded.
+
+## Build 25: secret references
+
+References can target a value, array or branch in the Global or Local tree. Application reads resolve current values in Symcon under the caller's existing scope. The editor supports source selection, dependency links, masked branch previews, moves, consolidation, and conversion into an independent copy. Global references wait for authenticated peer compatibility. Encrypted backup and Local recovery preserve the graph. Deployment requires updating all Global peers before creating references.
 
 ## Build 23: mandatory strict peer HTTPS
 

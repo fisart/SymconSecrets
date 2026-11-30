@@ -14,14 +14,17 @@ require_once __DIR__ . '/Mailbox.php';
 require_once __DIR__ . '/SupportReport.php';
 require_once __DIR__ . '/ProductionChecks.php';
 
+require_once __DIR__.'/ReferenceEdits.php';
+
 /** All web mutations below enter through the existing fresh, exact WebAuthn approval. */
+
 final class SecretsBackendNativeOperations
 {
     private string $session='';
     private ?array $legacyCommitSource=null;
     public function __construct(private SecretsBackendNativeStore $store,private SecretsBackendNativePeer $peer,private $hardwareApplied=null,private $emergencyApplied=null,private $emergencyHealth=null){}
     public function bindSession(string $hash): void { $this->session=$hash; }
-    public static function actionClass(string $kind): string { return match($kind){'nativeBackup','nativeProductionCheck'=>'export','nativeGlobalReveal','nativeReveal'=>'reveal','nativeGlobalResolve','nativeRestore','nativeSharedSave','nativeSharedDelete','nativeSharedRename'=>'write',default=>'identity'}; }
+    public static function actionClass(string $kind): string { return match($kind){'nativeBackup','nativeProductionCheck'=>'export','nativeGlobalReveal','nativeReveal'=>'reveal','nativeReferenceEdit','nativeGlobalResolve','nativeRestore','nativeSharedSave','nativeSharedDelete','nativeSharedRename'=>'write',default=>'identity'}; }
     public function uploads(): SecretsBackendNativeUploads { if($this->session==='')throw new RuntimeException('Administrator session required.');return new SecretsBackendNativeUploads($this->store,$this->session); }
     public static function machineTarget(array $state,string $scope): array
     {
@@ -41,6 +44,12 @@ final class SecretsBackendNativeOperations
             if($session['origin']!==$state['policy']['origin']&&!SecretsBackendBackupOriginPolicy::credentialFull($state,$state['identity']['credentials'][$session['credential']]))throw new RuntimeException('Approve backup access at the primary address.');
         }
         switch($kind){
+            case 'nativeReferenceEdit':
+                SecretsBackendNativePeer::exact($op,['kind','action','source','destinations','revision']);
+                if ($op['revision'] !== $state['vault']['revision']) throw new RuntimeException('The secret tree changed. Refresh and review again.');
+                $op['sourceId'] = SecretsBackendCodec::uuid();
+                $this->referenceCandidate($state,$op);
+                break;
             case 'nativeSetupAuthorize':
                 SecretsBackendNativePeer::exact($op,['kind','policy']);$session=$this->store->get($this->session,'session');if(!SecretsBackendBackupOriginPolicy::credentialFull($state,$state['identity']['credentials'][$session['credential']]??[]))throw new RuntimeException('Full administrator access required.');
                 (new SecretsBackendAutomaticSetup($this->store,$this->peer))->authorize($state,$op['policy'],$session);$op['credential']=$session['credential'];$op['revocation']=$state['identity']['revocation'];break;
@@ -167,11 +176,31 @@ final class SecretsBackendNativeOperations
             throw new RuntimeException('Select the current direct HTTPS connection to an approved peer.');
         }
     }
+    private function referencesReady(array $state): bool
+    {
+        return (new SecretsBackendMeshStatus($this->store,$this->peer))->referencesReady($state);
+    }
+
+    private function referenceCandidate(array $state, array $op): array
+    {
+        return SecretsBackendReferenceEdits::candidate($state,$op,$this->referencesReady($state),$this->store->metadata()['capacityBytes']);
+    }
+
     public function apply(array $op,array $s,bool $delegatedSetup=false): array
     {
         $kind=$op['kind'];
         if(!$delegatedSetup&&str_starts_with($kind,'nativeEmergency')&&isset($s['native']['automaticSetup']))$s['native']['automaticSetup']['enabled']=false;
 
+        if ($kind==='nativeReferenceEdit') {
+            if ($op['revision'] !== $s['vault']['revision']) throw new RuntimeException('The secret tree changed. Review again.');
+            $next = $this->referenceCandidate($s,$op);
+            $next['vault']['revision'] = SecretsBackendCodec::increment($s['vault']['revision']);
+            if ($next['vault']['global'] !== $s['vault']['global']) {
+                $next['stream']['globalRevision'] = SecretsBackendCodec::increment($s['stream']['globalRevision']);
+                $next = SecretsBackendNativePeer::queueGlobal($next);
+            }
+            return $next;
+        }
         if($kind==='nativePeerHTTPSPolicy'){
             self::requirePrimaryPeer($s,$op);
             $s['pairing']['peers'][$op['peerId']]['httpsPolicy']=SecretsBackendNativeLegacyHTTPS::policy($op['policy']);
@@ -204,6 +233,9 @@ final class SecretsBackendNativeOperations
             $c=$this->legacyCandidate($op['candidate'],$op['digest'],$s);
             if($this->legacyCommitSource===null||!hash_equals($this->legacyCommitSource['fingerprint'],$c['source']['fingerprint']))throw new RuntimeException('Import source is not locked and verified.');
             $plan=SecretsBackendLegacyImport::plan($s,$c['source'],$c['policy'],$this->legacyLimit(),$c['scope']??'all');
+            $candidate = $s;
+            foreach (['global','local'] as $scope) $candidate['vault'][$scope]=$plan['trees'][$scope];
+            SecretsBackendSecretReferences::guardMutation($s,$candidate,true);
             $changed=false;foreach(['global','local']as$scope){
                 if(SecretsBackendNativeStore::canonical($s['vault'][$scope])!==SecretsBackendNativeStore::canonical($plan['trees'][$scope])){
                     if($scope==='global'&&!$s['native']['globalWritable'])throw new RuntimeException('This vault does not own the global tree. Import into its owner.');
@@ -283,6 +315,8 @@ final class SecretsBackendNativeOperations
             if($op['mode']==='replace-values'){
                 if(!$s['native']['globalWritable'])throw new RuntimeException('A transferred/frozen global tree cannot be replaced. Choose local-copy recovery.');
                 $s['vault']['global']=$backup['state']['vault']['global'];$s['vault']['local']=$backup['state']['vault']['local'];
+                if (SecretsBackendTree::hasReferenceMetadata($s['vault']['global']) && !$this->referencesReady($s)) throw new RuntimeException('Wait for Global peer support before restoring references.');
+                if ((new SecretsBackendSecretReferences($s))->problems()) throw new RuntimeException('This backup has unresolved references. Use local-copy recovery.');
                 $s['stream']['globalRevision']=SecretsBackendCodec::increment($s['stream']['globalRevision']);$s=SecretsBackendNativePeer::queueGlobal($s);
             }else{
                 $node=SecretsBackendNativeBackup::localRecoveryNode($backup);
@@ -399,7 +433,7 @@ final class SecretsBackendNativeOperations
         $versions=SecretsBackendSharedGlobal::conflict($state,$op['path'],$op['digest'])['versions'];
         if($op['versionId']!=='')$versions=array_values(array_filter($versions,static fn($v)=>$v['id']===$op['versionId']));
         if(!$versions)throw new RuntimeException('This conflict version is no longer available.');
-        $fields=array_map(static fn($v)=>['field'=>($v['node']===null?'Deleted · ':'Version · ').substr($v['id'],0,8),'value'=>$v['node']===null?'[deleted]':SecretsBackendCodec::json(SecretsBackendTree::value($v['node']))],$versions);
+        $fields=array_map(static fn($v)=>['field'=>($v['node']===null?'Deleted · ':'Version · ').substr($v['id'],0,8),'value'=>$v['node']===null?'[deleted]':SecretsBackendCodec::json(SecretsBackendTree::hasReferenceMetadata($v['node'])?$v['node']:SecretsBackendTree::value($v['node']))],$versions);
         if(strlen(SecretsBackendCodec::json($fields))>65536)throw new RuntimeException('These versions exceed the display limit. Select one version before choosing Show versions, or inspect the encrypted backup.');
         return ['conflictValues'=>true,'fields'=>$fields,'clearAfterSeconds'=>30];
     }
@@ -423,7 +457,22 @@ final class SecretsBackendNativeOperations
             return SecretsBackendSupportReport::queue($this->store,$session,$data['instance']);
         }
         if($action==='nativeOverviewStatus'){SecretsBackendNativePeer::exact($data,[]);$s=$this->store->read()['state'];return $this->pairingStatus($s)+['overview'=>$this->overviewStatus($s),'backupOrigin'=>$s['policy']['backupOrigin']??null,'routeRevision'=>$s['native']['routeRevision']??'0'];}
-        if($action==='nativeGlobalStatus'){SecretsBackendNativePeer::exact($data,[]);$s=$this->store->read()['state'];return ['revision'=>$s['vault']['revision'],'global'=>SecretsBackendTree::listing(SecretsBackendSharedGlobal::available($s)),'local'=>SecretsBackendTree::listing($s['vault']['local']),'sharedGlobal'=>SecretsBackendSharedGlobal::metadata($s)];}
+        if ($action==='nativeReferencePreview') {
+            SecretsBackendNativePeer::exact($data,['scope','path']);
+            if (!in_array($data['scope'],['global','local'],true) || !is_array($data['path'])) throw new RuntimeException('Choose a secret reference.');
+            $state = $this->store->read()['state'];
+            $node = (new SecretsBackendSecretReferences($state))->read($data['scope'],$data['path']);
+            $rows = SecretsBackendTree::listing($node);
+            $preview = [];
+            $bytes = 0;
+            foreach (array_slice($rows,0,80) as $row) {
+                $bytes += strlen(SecretsBackendCodec::json($row));
+                if ($bytes>24000) break;
+                $preview[] = $row;
+            }
+            return ['entries'=>$preview,'truncated'=>count($rows)>count($preview)];
+        }
+        if($action==='nativeGlobalStatus'){SecretsBackendNativePeer::exact($data,[]);$s=$this->store->read()['state'];return ['revision'=>$s['vault']['revision'],'sharedGlobal'=>SecretsBackendSharedGlobal::metadata($s)]+(new SecretsBackendSecretReferences($s))->listings();}
         if($action==='nativePairingStatus'){SecretsBackendNativePeer::exact($data,[]);return $this->pairingStatus($this->store->read()['state']);}
         if($action==='nativeRetryPeerDelivery'){
             SecretsBackendNativePeer::exact($data,['peerId','pairingId']);SecretsBackendNativePeer::uuid($data['peerId']);SecretsBackendNativePeer::uuid($data['pairingId']);
@@ -456,6 +505,7 @@ final class SecretsBackendNativeOperations
         if($op['kind']==='nativeEmergencyRevoke')$out+=['grantId'=>$op['id'],'effect'=>'Immediately revoke this remote emergency read credential on this vault.'];
         if($op['kind']==='nativeEmergencyRemove')$out+=['remoteVault'=>$op['peerId'],'effect'=>'Stop using this vault for emergency application reads.'];
         if($op['kind']==='nativeConnectUpgrade')$out+=$op['review']+['effect'=>'Grant full administrator access to exactly these tested Magic credentials. Old Magic sessions and challenges become invalid.'];
+        if ($op['kind']==='nativeReferenceEdit') $out+=['action'=>$op['action'],'source'=>$op['source'],'destinations'=>$op['destinations']];
         if($op['kind']==='nativeGlobalResolve')$out+=['path'=>$op['path'],'choices'=>$op['choices'],'effect'=>'Resolve exactly these Global versions and synchronize the chosen result. Versions not selected are removed from the live Global vault.'];
         if(in_array($op['kind'],['nativeInvite','nativePair','nativeAcceptPair'],true))$out['sharing']='One shared Global vault. Both platforms may edit all Global secrets and share them with their approved Global partners. Local stays private. Concurrent changes preserve all versions. Existing application permissions keep their approved paths.';
         if($op['kind']==='nativeLegacyImport')$out+=$op['review'];
@@ -503,6 +553,9 @@ final class SecretsBackendNativeOperations
         if(!is_string($data['scope'])||!in_array($data['scope'],['all','local'],true))throw new RuntimeException('Choose Local secrets only or Global and Local secrets.');
         $current=$this->store->read();$source=SecretsBackendLegacyImport::read($data['source'],$this->legacyLimit());
         $plan=SecretsBackendLegacyImport::plan($current['state'],$source,$data['policy'],$this->legacyLimit(),$data['scope']);
+        $candidate=$current['state'];
+        foreach (['global','local'] as $scope) $candidate['vault'][$scope]=$plan['trees'][$scope];
+        SecretsBackendSecretReferences::guardMutation($current['state'],$candidate,true);
         foreach(['vaultLocation','keyLocation'] as $choice)if(!in_array($data[$choice],['current','imported'],true))throw new RuntimeException('Choose current or imported locations.');
         foreach(['privateACLConfirmed','persistenceConfirmed'] as $confirmation)if(!is_bool($data[$confirmation]))throw new RuntimeException('Invalid storage confirmation.');
         if(IPS_HasChanges((int)$this->store->identity()['binding']['backend']))throw new RuntimeException('Apply or discard pending backend console edits before importing.');
@@ -548,7 +601,7 @@ final class SecretsBackendNativeOperations
         $credentials=array_filter($state['identity']['credentials'],static fn($c)=>$c['active']&&($c['tested']??false));
         $hardware=in_array(true,$state['policy']['hardware'],true);$trust=$state['policy']['management']['settings']['HardwareTrustVersion'];$p=$state['policy']['backupOrigin']??null;
         $magic=array_filter($credentials,static fn($c)=>($p['status']??'')==='active'&&($c['origin']??'')===$p['origin']&&($c['originGeneration']??'')===$p['generation']&&$c['administrator']===$state['identity']['ownerId']&&(!$hardware||($c['hardware']&&$c['trustVersion']===$trust)));
-        return ['globalValues'=>$values(SecretsBackendSharedGlobal::available($state)),'localValues'=>$values($state['vault']['local']),
+        return ['referenceProblems'=>(new SecretsBackendSecretReferences($state))->problems(),'globalReferencesReady'=>$this->referencesReady($state),'globalValues'=>$values(SecretsBackendSharedGlobal::available($state)),'localValues'=>$values($state['vault']['local']),
             'credentials'=>count($credentials),'hardwareCredentials'=>count(array_filter($credentials,static fn($c)=>$c['hardware']&&$c['trustVersion']===$trust)),'magicCredentials'=>count($magic),
             'machines'=>count(array_filter($state['native']['machines'],static fn($m)=>$m['active'])),'providers'=>count(array_filter($state['native']['providers'],static fn($p)=>$p['active'])),
             'providerIssues'=>count(array_filter($state['native']['providers'],static fn($p)=>$p['active']&&(in_array($p['status'],['QUARANTINED','ERROR','REAUTHORIZE_REQUIRED'],true)||!SecretsBackendNativeEffects::targetWritable($state,$p)))),
@@ -577,7 +630,7 @@ final class SecretsBackendNativeOperations
         $owned=[];foreach($state['native']['trees']as$id=>$r)$owned[]=['id'=>$id,'owner'=>$r['owner'],'epoch'=>$r['epoch'],'revision'=>$r['revision'],'frozen'=>$r['frozen'],'entries'=>SecretsBackendTree::listing($r['node'])];
         $machines=[];foreach($state['native']['machines']as$m){unset($m['hash']);$machines[]=$m;}
         $progress=$this->pairingStatus($state);$backend=(int)$this->peer->descriptor()['backend'];
-        return ['automaticSetup'=>$progress['automaticSetup'],'mailbox'=>$progress['mailbox'],'overview'=>$this->overviewStatus($state),'fullAdministrator'=>$this->session!==''&&SecretsBackendBackupOriginPolicy::credentialFull($state,$state['identity']['credentials'][$this->store->get($this->session,'session')['credential']]??[]),'sharedGlobalSupported'=>true,'consistency'=>SecretsBackendNativeHealth::guarantees(),'emergency'=>$this->emergencyMetadata($state),'mesh'=>$progress['mesh'],'globalConflictCount'=>$progress['globalConflictCount'],'legacyImports'=>array_values($state['native']['legacyImports']??[]),'backupOrigin'=>$state['policy']['backupOrigin']??null,'primaryOrigin'=>$state['policy']['origin'],'info'=>$this->store->metadata(),'storage'=>$this->store->storagePaths(),'peerEndpoint'=>$this->peer->descriptor()['endpoint'],'peerDescriptor'=>$this->peer->descriptor(),'peerRoutes'=>$this->peer->ownRoutes($state),'routeRevision'=>$state['native']['routeRevision']??'0',
+        return ['referenceTypes'=>true,'automaticSetup'=>$progress['automaticSetup'],'mailbox'=>$progress['mailbox'],'overview'=>$this->overviewStatus($state),'fullAdministrator'=>$this->session!==''&&SecretsBackendBackupOriginPolicy::credentialFull($state,$state['identity']['credentials'][$this->store->get($this->session,'session')['credential']]??[]),'sharedGlobalSupported'=>true,'consistency'=>SecretsBackendNativeHealth::guarantees(),'emergency'=>$this->emergencyMetadata($state),'mesh'=>$progress['mesh'],'globalConflictCount'=>$progress['globalConflictCount'],'legacyImports'=>array_values($state['native']['legacyImports']??[]),'backupOrigin'=>$state['policy']['backupOrigin']??null,'primaryOrigin'=>$state['policy']['origin'],'info'=>$this->store->metadata(),'storage'=>$this->store->storagePaths(),'peerEndpoint'=>$this->peer->descriptor()['endpoint'],'peerDescriptor'=>$this->peer->descriptor(),'peerRoutes'=>$this->peer->ownRoutes($state),'routeRevision'=>$state['native']['routeRevision']??'0',
             'sharedGlobal'=>SecretsBackendSharedGlobal::metadata($state),'globalTreeId'=>$state['native']['globalTreeId'],'globalWritable'=>$state['native']['globalWritable'],'ownedTrees'=>$owned,'transfers'=>array_map(static fn($t)=>array_diff_key($t,['node'=>true]),$state['native']['transfers']),
             'serverTime'=>$progress['serverTime'],'peers'=>$progress['peers'],'pairingReceived'=>$progress['pairingReceived'],'pairingSent'=>$progress['pairingSent'],'globalRevision'=>$progress['globalRevision'],'remoteHttpsAvailable'=>$progress['remoteHttpsAvailable'],'remoteHttpsTransport'=>$progress['remoteHttpsTransport'],'peerTransportVersion'=>$progress['peerTransportVersion'],'received'=>$received,'machines'=>$machines,'nativeOnlyReplacement'=>true,'legacyImportAvailable'=>true,'legacyAccess'=>isset($state['native']['legacyAccess'][(string)$backend])?[$state['native']['legacyAccess'][(string)$backend]]:[],'legacyDirectAccess'=>SecretsBackendLegacyAPI::access($state,$backend,$backend),'legacyTargets'=>$this->legacyTargets($state,$backend),'queuedJobs'=>count($state['outbox']['jobs']),
             'providers'=>array_values(array_map(static fn($p)=>SecretsBackendNativeEffects::targetWritable($state,$p)?$p:array_replace($p,['status'=>($p['refreshScope']??'')!=='local'?'LOCAL_REFRESH_REQUIRED':'OWNER_CHANGED']),$state['native']['providers'])),'effects'=>array_map(static fn($e)=>array_intersect_key($e,array_flip(['id','providerId','state','reason','createdAt','httpStatus','attempts'])),$state['native']['effects']),

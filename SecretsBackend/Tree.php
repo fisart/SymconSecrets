@@ -29,8 +29,72 @@ final class SecretsBackendTree
     {
         if ($node['type'] === 'object') { $object = new stdClass(); foreach ($node['entries'] as $entry) $object->{$entry['key']} = self::value($entry['node']); return $object; }
         if ($node['type'] === 'array') return array_map([self::class, 'value'], $node['items']);
+        if ($node['type'] === 'reference') throw new RuntimeException('Resolve the secret reference before reading its value.');
         return $node['value'];
     }
+    public static function hasReferenceMetadata(array $node): bool
+    {
+        if (isset($node['id']) || $node['type']==='reference') return true;
+        foreach ($node['entries'] ?? [] as $entry) if (self::hasReferenceMetadata($entry['node'])) return true;
+        foreach ($node['items'] ?? [] as $item) if (self::hasReferenceMetadata($item)) return true;
+        return false;
+    }
+
+    /** Validate the wire/storage representation without interpreting user JSON as references. */
+    public static function validateTyped(array $node, int $limit, bool $global = false): void
+    {
+        if (strlen(SecretsBackendCodec::json($node)) > $limit) throw new RuntimeException('Typed secret tree exceeds its limit.');
+        self::validateNode($node, $global, 0);
+    }
+
+    private static function validateNode(array $node, bool $global, int $depth): void
+    {
+        if ($depth > 12) throw new RuntimeException('Secret tree is too deep.');
+        if (array_key_exists('id', $node)) {
+            self::validateId($node['id']);
+            unset($node['id']);
+        }
+        $type = $node['type'] ?? '';
+        if ($type === 'reference') {
+            $target = $node['target'] ?? null;
+            if (count($node) !== 2 || !is_array($target) || count($target) !== 2
+                || !in_array($target['scope'] ?? null, $global ? ['global'] : ['global','local'], true)) {
+                throw new RuntimeException('Invalid typed secret reference scope.');
+            }
+            if (($target['id'] ?? null) !== 'root') self::validateId($target['id'] ?? null);
+            return;
+        }
+        if (in_array($type, ['object','array'], true)) {
+            $members = $node[$type === 'object' ? 'entries' : 'items'] ?? null;
+            if (count($node) !== 2 || !is_array($members) || !array_is_list($members) || count($members)>200) {
+                throw new RuntimeException('Invalid typed secret container.');
+            }
+            $seen = [];
+            foreach ($members as $member) {
+                if ($type === 'object') {
+                    if (!is_array($member) || count($member) !== 2 || !is_string($member['key'] ?? null) || !isset($member['node'])) {
+                        throw new RuntimeException('Invalid typed secret field.');
+                    }
+                    self::name($member['key']);
+                    if (isset($seen[$member['key']])) throw new RuntimeException('Repeated typed secret field.');
+                    $seen[$member['key']] = true;
+                    $member = $member['node'];
+                }
+                self::validateNode($member, $global, $depth+1);
+            }
+            return;
+        }
+        if (count($node) !== 2 || !array_key_exists('value', $node) || is_array($node['value'])
+            || self::node($node['value'])['type'] !== $type) throw new RuntimeException('Invalid typed secret value.');
+    }
+
+    private static function validateId($id): void
+    {
+        if (!is_string($id) || !preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/D', $id)) {
+            throw new RuntimeException('Invalid secret identity.');
+        }
+    }
+
     private static function name(string $name): void
     {
         if ($name === '' || strlen($name) > 160 || str_starts_with($name, '__') || preg_match('/[\x00-\x1f\x7f]/', $name)) throw new InvalidArgumentException('Use a nonempty name without reserved markers or control characters.');
@@ -64,6 +128,10 @@ final class SecretsBackendTree
             return;
         }
         if (($mode === 'create' && $i >= 0) || ($mode !== 'create' && $i < 0)) throw new InvalidArgumentException('Target changed; reload the tree.');
+        if ($mode === 'replace' && !isset($value['id'])) {
+            $old = $root['type'] === 'object' ? $root['entries'][$i]['node'] : $root['items'][$i];
+            if (isset($old['id'])) $value['id'] = $old['id'];
+        }
         if ($root['type'] === 'object') {
             if ($mode === 'create') $root['entries'][] = ['key' => $part, 'node' => $value];
             elseif ($mode === 'delete') array_splice($root['entries'], $i, 1);

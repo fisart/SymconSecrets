@@ -201,7 +201,24 @@ body.dark .brandmark {background:#426b43}
 <section id="secrets" class="panel" hidden><div class="row between"><div><h2>Secrets</h2><p class="panelPurpose muted">Browse folders to view, copy, create or change secrets. Values stay hidden until you choose to show them.</p></div><button id="refresh">Refresh</button></div>
 <div class="row"><select id="scope" aria-label="Secret scope"><option value="global">Global secrets</option><option value="local">Local secrets</option></select><input id="search" placeholder="Filter by name" aria-label="Filter secrets"></div><div class="field"><label for="sessionTimeout">Lock this session after inactivity</label><select id="sessionTimeout" disabled><option value="60">1 minute</option><option value="300">5 minutes</option><option value="900" selected>15 minutes</option></select><small>This choice lasts until you sign out. Sign-in is also required after one hour.</small></div>
 <p id="globalScopeStatus" role="status"></p>
-<div class="card" id="secretBrowser"><div class="row between"><div><nav id="browserLocation" class="browserBreadcrumb" aria-label="Current folder">All secrets</nav><p class="muted">Single-click to select. Double-click to open. Use 👁 to show a value, 📋 to copy, ✏️ to edit and 🗑 to delete.</p></div><div class="row"><button id="browserBack" type="button">Back</button><button id="browserUp" type="button">Up one level</button></div></div><div class="row"><button id="browserNewFolder" type="button">New folder</button><button id="browserNewEntry" type="button">New secret</button><button id="browserShowFolder" type="button" disabled>Show folder values</button></div><div class="treegrid"><div><strong>Folders</strong><div id="browserFolders" class="tree" aria-label="Folder navigation"></div></div><div><strong>Contents</strong><div id="browserItems" class="tree" aria-label="Folders and secrets"></div></div></div><p id="browserSelected">Select a folder or secret.</p><div class="row" aria-label="Selected item actions"><button id="browserOpen" type="button" title="Open folder" aria-label="Open folder" disabled>📂</button><button id="browserReveal" type="button" title="Show value" aria-label="Show value" disabled>👁</button><button id="browserEdit" type="button" title="Change value" aria-label="Change value" disabled>✏️</button><button id="browserDelete" class="danger" type="button" title="Delete" aria-label="Delete" disabled>🗑</button></div><div id="browserForm" hidden><h3 id="browserFormTitle"></h3><div class="field" id="browserNameRow"><label for="browserName">Name</label><input id="browserName" autocomplete="off" maxlength="160"></div><div class="field" id="browserValueRow"><label for="browserValue">Secret value</label><input id="browserValue" type="password" autocomplete="new-password"><small>Use the eye above to show or hide the value you are entering.</small><div class="row"><button id="browserGenerate" type="button">Generate password</button><label for="browserPasswordLength">Length</label><input id="browserPasswordLength" type="number" min="12" max="128" step="1" value="24" style="width:90px"><label><input id="browserPasswordSymbols" type="checkbox" checked> Include symbols</label></div></div><button id="browserSubmit" class="primary" type="button">Save</button><button id="browserFormDelete" class="danger" type="button" hidden>Delete</button><button id="browserCancel" type="button">Cancel</button></div><div id="revealed" class="secret" hidden></div><button id="clearReveal" type="button">Hide values</button></div>
+<div class="card" id="secretBrowser"><div class="row between"><div><nav id="browserLocation" class="browserBreadcrumb" aria-label="Current folder">All secrets</nav><p class="muted">Single-click to select. Double-click to open. Use 👁 to show a value, 📋 to copy, ✏️ to edit and 🗑 to delete.</p></div><div class="row"><button id="browserBack" type="button">Back</button><button id="browserUp" type="button">Up one level</button></div></div><div class="row"><button id="browserNewFolder" type="button">New folder</button><button id="browserNewEntry" type="button">New secret</button><button id="browserShowFolder" type="button" disabled>Show folder values</button></div><div class="treegrid"><div><strong>Folders</strong><div id="browserFolders" class="tree" aria-label="Folder navigation"></div></div><div><strong>Contents</strong><div id="browserItems" class="tree" aria-label="Folders and secrets"></div></div></div><p id="browserSelected">Select a folder or secret.</p><div class="row" aria-label="Selected item actions"><button id="browserOpen" type="button" title="Open folder" aria-label="Open folder" disabled>📂</button><button id="browserReveal" type="button" title="Show value" aria-label="Show value" disabled>👁</button><button id="browserEdit" type="button" title="Change value" aria-label="Change value" disabled>✏️</button><button id="browserDelete" class="danger" type="button" title="Delete" aria-label="Delete" disabled>🗑</button></div><div id="browserReferenceDetails" class="card" hidden>
+<p id="browserReferenceLabel"></p>
+<div class="row"><button id="browserReferenceOpen" type="button">Open source</button><button id="browserReferencePreview" type="button">Preview branch</button><button id="browserReferenceDuplicate" type="button">Copy reference</button><button id="browserReferenceCopy" type="button">Convert to independent copy</button></div>
+<ul id="browserReferenceBranch" hidden></ul>
+</div>
+<details id="browserReferenceUses" hidden><summary id="browserReferenceUseCount">Used by</summary><ul id="browserReferenceUsers"></ul></details>
+<div class="row" id="browserReferenceActions" hidden><button id="browserReplaceEntry" type="button">Set value or reference</button><button id="browserConvertDuplicates" type="button">Replace duplicates with references</button><button id="browserMoveEntry" type="button">Move entry</button></div>
+<dialog id="browserSourcePicker" aria-labelledby="browserSourceTitle">
+<h3 id="browserSourceTitle">Choose source</h3>
+<div class="row"><label for="browserSourceScope">Scope</label><select id="browserSourceScope"><option value="global">Global</option><option value="local">Local</option></select><label for="browserSourceSearch">Filter by path</label><input id="browserSourceSearch" autocomplete="off"></div>
+<p id="browserSourceHelp"></p>
+<div id="browserSourceList" class="tree" role="group" aria-label="Matching entries"></div>
+<div class="row" id="browserMoveNameRow" hidden><label for="browserMoveName">Name in destination folder</label><input id="browserMoveName" maxlength="160"></div>
+<div class="row"><button id="browserSourceApply" type="button" class="primary">Select</button><button id="browserSourceCancel" type="button">Cancel</button></div>
+</dialog>
+<div id="browserForm" hidden><h3 id="browserFormTitle"></h3><div class="field" id="browserNameRow"><label for="browserName">Name</label><input id="browserName" autocomplete="off" maxlength="160"></div><div class="field" id="browserTypeRow" hidden><label for="browserType">Type</label><select id="browserType"><option value="string">String</option><option value="number">Number</option><option value="boolean">Boolean</option><option value="null">Null</option><option value="object">Object</option><option value="array">Array</option><option value="reference">Reference</option></select></div>
+<div class="field" id="browserReferenceRow" hidden><p id="browserSourceSelected"></p><button id="browserSourceChoose" type="button">Choose source…</button></div>
+<div class="field" id="browserValueRow"><label for="browserValue">Secret value</label><input id="browserValue" type="password" autocomplete="new-password"><small>Use the eye above to show or hide the value you are entering.</small><div class="row"><button id="browserGenerate" type="button">Generate password</button><label for="browserPasswordLength">Length</label><input id="browserPasswordLength" type="number" min="12" max="128" step="1" value="24" style="width:90px"><label><input id="browserPasswordSymbols" type="checkbox" checked> Include symbols</label></div></div><button id="browserSubmit" class="primary" type="button">Save</button><button id="browserFormDelete" class="danger" type="button" hidden>Delete</button><button id="browserCancel" type="button">Cancel</button></div><div id="revealed" class="secret" hidden></div><button id="clearReveal" type="button">Hide values</button></div>
 <details><summary>Advanced editor for lists and other data types</summary><div class="treegrid"><div class="card tree" id="tree"><p>Sign in to load the hierarchy.</p></div><div class="card"><h3 id="selectedName">Select a record</h3><p id="selectedType" class="muted">Objects, lists and scalar values keep their types.</p><button id="reveal" disabled>Reveal selected record</button>
 <div class="field"><label for="path">Exact path as a JSON list</label><input id="path" value='["Service"]' spellcheck="false" autocomplete="off"><small>Strings address object keys; integers address list positions. Example: ["Accounts", 0, "Password"].</small></div>
 <div class="field"><label for="mode">Change</label><select id="mode"><option value="create">Create a new entry</option><option value="replace">Replace exactly this entry</option></select></div>
@@ -258,7 +275,7 @@ function download(name,content){const url=URL.createObjectURL(new Blob([content]
 function message(text,error=false){$('message').textContent=text;$('message').classList.toggle('error',error);$('message').setAttribute('role',error?'alert':'status');if(error&&typeof pairCoordinatorApprovalFailed==='function')pairCoordinatorApprovalFailed();if(error&&typeof peerFeedback==='function'&&$('nativePeers')&&!$('nativePeers').hidden)peerFeedback(text);}
 function editingValue(){return !$('browserForm').hidden&&!$('browserValueRow').hidden;}
 function maskEditingValue(){clearTimeout(editMaskTimer);$('browserValue').type='password';const label=editingValue()?'Show value being edited':'Show value';$('browserReveal').setAttribute('aria-pressed','false');$('browserReveal').setAttribute('aria-label',label);$('browserReveal').title=label;}
-function clearSecrets(){if(!snapshot&&typeof renderNativeOverview==='function')renderNativeOverview();if(!snapshot&&$('globalConflictList')){$('globalConflictList').replaceChildren();$('globalConflicts').hidden=true;$('globalScopeStatus').textContent='';$('nativeConflictsNav').hidden=true;}clearTimeout(clearTimer);maskEditingValue();for(const node of document.querySelectorAll('.browserInlineValue,.secretCopy'))node.remove();$('revealed').textContent='';$('revealed').hidden=true;$('newValue').value='';$('browserValue').value='';}
+function clearSecrets(){clearReferencePreview();if(!snapshot&&typeof renderNativeOverview==='function')renderNativeOverview();if(!snapshot&&$('globalConflictList')){$('globalConflictList').replaceChildren();$('globalConflicts').hidden=true;$('globalScopeStatus').textContent='';$('nativeConflictsNav').hidden=true;}clearTimeout(clearTimer);maskEditingValue();for(const node of document.querySelectorAll('.browserInlineValue,.secretCopy'))node.remove();$('revealed').textContent='';$('revealed').hidden=true;$('newValue').value='';$('browserValue').value='';}
 function clearSetup(preserveBootstrap=false){if(!preserveBootstrap&&typeof bootstrapClear==='function')bootstrapClear();}
 function tab(name){if(!$(name)||!$(name).classList.contains('panel'))return;if(typeof pairCoordinatorNavigation==='function')pairCoordinatorNavigation(name);invalidate();for(const panel of document.querySelectorAll('.panel'))panel.hidden=panel.id!==name;for(const button of document.querySelectorAll('[data-tab]'))button.setAttribute('aria-selected',String(button.dataset.tab===name));if(name==='nativeMailbox'&&snapshot?.native){refreshNativeOverview(generation);resumeSupportUpload(generation);}if(name==='overview'&&snapshot?.native&&typeof refreshNativeOverview==='function')refreshNativeOverview(generation);}
 for(const button of document.querySelectorAll('[data-tab]'))button.addEventListener('click',()=>tab(button.dataset.tab));
@@ -297,7 +314,7 @@ function valueCopyButton(value,label){const button=document.createElement('butto
  catch{if(!revealedValueActive(value,button,ticket))return;const selection=window.getSelection();if(selection){const range=document.createRange();range.selectNodeContents(value);selection.removeAllRanges();selection.addRange(range);message('Value selected. Use your browser’s Copy command.');}else message('Copy is unavailable. Select the visible value and use your browser’s Copy command.',true);}
  finally{button.disabled=false;}
  });return button;}
-function showRevealed(fields,path){for(const node of document.querySelectorAll('.browserInlineValue,.secretCopy'))node.remove();$('revealed').replaceChildren();const entry=browserEntries().find(e=>samePath(e.path,path));const folder=entry&&['object','array'].includes(entry.type);for(const field of fields){const target=folder?[...path,field.field]:path;const button=[...$('browserItems').querySelectorAll('button[data-path]')].find(b=>b.dataset.path===JSON.stringify(target));const value=document.createElement('span');value.textContent=String(field.value);if(button){value.className='browserInlineValue';value.title='Click to change or delete';value.addEventListener('click',event=>{event.stopPropagation();const item=browserEntries().find(e=>samePath(e.path,target));if(!item)return;browserPick(item);if(item.type==='string'&&!browserReadonly()){browserStart('edit');$('browserValue').value=String(field.value);message('Change the value below, or select Delete.');}else message(browserReadonly()?'This location is read-only.':'Select Delete or use the advanced editor to change this type.');});button.append(value);button.parentElement.append(valueCopyButton(value,target.at(-1)??'Value'));}else{const row=document.createElement('p');const label=document.createElement('strong');label.textContent=(field.field==='value'?'Value':String(field.field))+': ';row.append(label,value,document.createTextNode(' '),valueCopyButton(value,field.field==='value'?'Value':field.field));$('revealed').append(row);}}$('revealed').hidden=!$('revealed').childNodes.length;clearTimeout(clearTimer);clearTimer=setTimeout(clearSecrets,30000);message(fields.length?'Values will be hidden after 30 seconds. Use 📋 to copy a value.':'No values in this folder.');}
+function showRevealed(fields,path){for(const node of document.querySelectorAll('.browserInlineValue,.secretCopy'))node.remove();$('revealed').replaceChildren();const entry=browserEntries().find(e=>samePath(e.path,path));const folder=entry&&(['object','array'].includes(entry.type)||(entry.type==='reference'&&['object','array'].includes(entry.source?.type)));for(const field of fields){const target=folder?[...path,field.field]:path;const button=entry?.type==='reference'?null:[...$('browserItems').querySelectorAll('button[data-path]')].find(b=>b.dataset.path===JSON.stringify(target));const value=document.createElement('span');value.textContent=String(field.value);if(button){value.className='browserInlineValue';value.title='Click to change or delete';value.addEventListener('click',event=>{event.stopPropagation();const item=browserEntries().find(e=>samePath(e.path,target));if(!item)return;browserPick(item);if(item.type==='string'&&!browserReadonly()){browserStart('edit');$('browserValue').value=String(field.value);message('Change the value below, or select Delete.');}else message(browserReadonly()?'This location is read-only.':'Select Delete or use the advanced editor to change this type.');});button.append(value);button.parentElement.append(valueCopyButton(value,target.at(-1)??'Value'));}else{const row=document.createElement('p');const label=document.createElement('strong');label.textContent=(field.field==='value'?'Value':String(field.field))+': ';row.append(label,value,document.createTextNode(' '),valueCopyButton(value,field.field==='value'?'Value':field.field));$('revealed').append(row);}}$('revealed').hidden=!$('revealed').childNodes.length;clearTimeout(clearTimer);clearTimer=setTimeout(clearSecrets,30000);message(fields.length?'Values will be hidden after 30 seconds. Use 📋 to copy a value.':'No values in this folder.');}
 run($('refresh'),load);run($('reveal'),async ticket=>{const operation=typeof nativeOperationForSelection==='function'?nativeOperationForSelection('reveal'):{kind:'reveal',...target()};const text='Show the selected record’s values. Nested folders stay concealed.';if(!snapshot?.native||snapshot.hardware.reveal){await review(operation,text,ticket);approval.uiRevealPath=operation.path;return;}const result=await api('sessionReveal',{operation},ticket);if(result.requiresHardware){await review(operation,text,ticket);approval.uiRevealPath=operation.path;return;}if(!Array.isArray(result.fields))throw Error('Could not show values.');showRevealed(result.fields,operation.path);});
 run($('save'),async()=>{const json=$('newValue').value;if(!json.trim())throw Error('Enter a new JSON value. Empty input leaves values unchanged.');JSON.parse(json);const operation=typeof nativeOperationForSelection==='function'?nativeOperationForSelection('save',{mode:$('mode').value,json}):{kind:'save',...target(),mode:$('mode').value,json};await review(operation,(operation.mode==='create'?'Create ':'Replace ')+JSON.stringify(operation.path)+' in '+operation.scope+' secrets.');$('newValue').value='';});
 run($('delete'),()=>review(typeof nativeOperationForSelection==='function'?nativeOperationForSelection('delete'):{kind:'delete',...target()},'Delete exactly '+$('path').value+' and its children.'));
@@ -325,13 +342,14 @@ function browserOpen(){if(browserSelection&&['object','array'].includes(browserS
 function renderSecretBrowser(rebuild=true){const list=$('browserItems');if(!list)return;if(rebuild)list.replaceChildren();const entries=browserEntries();let folder=entries.find(e=>samePath(e.path,browserFolder));while((!folder||!['object','array'].includes(folder.type))&&browserFolder.length){browserFolder=browserFolder.slice(0,-1);folder=entries.find(e=>samePath(e.path,browserFolder));browserSelection=null;}if(browserSelection&&!entries.some(e=>samePath(e.path,browserSelection.path)&&e.type===browserSelection.type))browserSelection=null;
  const crumbs=$('browserLocation');crumbs.replaceChildren();const parts=['All secrets',...browserFolder.map(String)];parts.forEach((label,i)=>{if(i){const sep=document.createElement('span');sep.textContent=' / ';crumbs.append(sep);}const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',()=>browserNavigate(browserFolder.slice(0,i)));crumbs.append(b);});$('browserUp').disabled=!snapshot||!browserFolder.length;$('browserShowFolder').disabled=!snapshot;$('browserBack').disabled=!snapshot||!browserHistory.length;const folders=$('browserFolders');folders.replaceChildren();for(const entry of entries.filter(e=>['object','array'].includes(e.type))){const b=document.createElement('button');b.type='button';b.textContent=(entry.path.length?'　'.repeat(entry.path.length-1)+'📁 '+String(entry.path.at(-1)):'🗂 All secrets')+(entry.type==='array'?' (list)':'');b.setAttribute('aria-current',samePath(entry.path,browserFolder)?'location':'false');b.addEventListener('click',()=>browserNavigate(entry.path));folders.append(b);}const readonly=browserReadonly();const creatable=!!snapshot&&folder?.type==='object'&&!readonly&&browserFolder.length<12;$('browserNewFolder').disabled=!creatable;$('browserNewEntry').disabled=!creatable;
  const query=$('search').value.toLowerCase();const children=entries.filter(e=>e.path.length===browserFolder.length+1&&samePath(e.path.slice(0,-1),browserFolder)&&String(e.path.at(-1)).toLowerCase().includes(query));
- if(rebuild)for(const entry of children){const row=document.createElement('div');row.className='browserItemRow';const button=document.createElement('button');button.type='button';button.dataset.path=JSON.stringify(entry.path);const isFolder=['object','array'].includes(entry.type);const icon=document.createElement('span');icon.className='browserItemIcon';icon.setAttribute('aria-hidden','true');icon.textContent=isFolder?'📁':'🔒';const name=document.createElement('span');name.textContent=String(entry.path.at(-1));const kind=document.createElement('span');kind.className='browserItemKind';kind.textContent=typeof globalHasConflict==='function'&&globalHasConflict(entry.path)?'Resolve conflict':isFolder?(entry.type==='array'?'List':'Folder'):'Secret';button.append(icon,name,kind);button.setAttribute('aria-pressed',String(!!browserSelection&&samePath(entry.path,browserSelection.path)));button.addEventListener('click',()=>browserPick(entry));button.addEventListener('dblclick',()=>{browserPick(entry);if(isFolder)browserOpen();else $('browserReveal').click();});row.append(button);list.append(row);}
+ if(rebuild)for(const entry of children){const row=document.createElement('div');row.className='browserItemRow';const button=document.createElement('button');button.type='button';button.dataset.path=JSON.stringify(entry.path);const isFolder=['object','array'].includes(entry.type);const icon=document.createElement('span');icon.className='browserItemIcon';icon.setAttribute('aria-hidden','true');icon.textContent=isFolder?'📁':'🔒';const name=document.createElement('span');name.textContent=String(entry.path.at(-1));const kind=document.createElement('span');kind.className='browserItemKind';kind.textContent=entry.type==='reference'?'Reference':typeof globalHasConflict==='function'&&globalHasConflict(entry.path)?'Resolve conflict':isFolder?(entry.type==='array'?'List':'Folder'):'Secret';button.append(icon,name,kind);button.setAttribute('aria-pressed',String(!!browserSelection&&samePath(entry.path,browserSelection.path)));button.addEventListener('click',()=>browserPick(entry));button.addEventListener('dblclick',()=>{browserPick(entry);if(isFolder)browserOpen();else $('browserReveal').click();});row.append(button);list.append(row);}
  if(rebuild&&!children.length){const p=document.createElement('p');p.textContent=snapshot?'This folder is empty or has no matching names.':'Sign in to see your secrets.';list.append(p);}
  for(const button of list.querySelectorAll('button[data-path]'))button.setAttribute('aria-pressed',String(!!browserSelection&&button.dataset.path===JSON.stringify(browserSelection.path)));
- const e=browserSelection,isFolder=e&&['object','array'].includes(e.type);$('browserSelected').textContent=e?'Selected: '+String(e.path.at(-1))+(isFolder?' (folder)':' ('+e.type+')'):'Select a folder or secret.';$('browserOpen').disabled=!isFolder;$('browserReveal').disabled=!(e||editingValue());const rename=browserCanRename(e);$('browserEdit').disabled=(!rename&&e?.type!=='string')||readonly;$('browserEdit').title=rename?'Rename folder':'Change value';$('browserEdit').setAttribute('aria-label',$('browserEdit').title);$('browserDelete').disabled=!e?.path.length||readonly;if(e&&typeof globalHasConflict==='function'&&globalHasConflict(e.path)){$('browserEdit').disabled=true;$('browserDelete').disabled=true;if(!editingValue())$('browserReveal').disabled=true;$('browserSelected').textContent='Resolve conflict above for '+e.path.join(' / ');}
+ const e=browserSelection,isFolder=e&&['object','array'].includes(e.type);$('browserSelected').textContent=e?'Selected: '+String(e.path.at(-1))+(isFolder?' (folder)':' ('+e.type+')'):'Select a folder or secret.';$('browserOpen').disabled=!isFolder;$('browserReveal').disabled=!(e||editingValue());const rename=browserCanRename(e);$('browserEdit').disabled=(!rename&&e?.type!=='string'&&!(snapshot?.native?.referenceTypes&&e?.path.length))||readonly;$('browserEdit').title=rename?'Rename folder':'Change value';$('browserEdit').setAttribute('aria-label',$('browserEdit').title);$('browserDelete').disabled=!e?.path.length||readonly;if(e&&typeof globalHasConflict==='function'&&globalHasConflict(e.path)){$('browserEdit').disabled=true;$('browserDelete').disabled=true;if(!editingValue())$('browserReveal').disabled=true;$('browserSelected').textContent='Resolve conflict above for '+e.path.join(' / ');}
+ renderBrowserReferences(e,readonly);
 }
 $('browserUp').addEventListener('click',()=>browserNavigate(browserFolder.slice(0,-1)));$('browserBack').addEventListener('click',()=>{if(browserHistory.length)browserNavigate(browserHistory.pop(),false);});$('browserOpen').addEventListener('click',browserOpen);
-function browserStart(mode){if(mode==='rename'&&!browserCanRename(browserSelection))return;invalidate();browserMode=mode;$('browserName').value=mode==='rename'?String(browserSelection.path.at(-1)):'';$('browserValue').value='';$('browserFormTitle').textContent=mode==='folder'?'New folder':mode==='create'?'New secret':mode==='rename'?'Rename folder':'Change secret value';$('browserNameRow').hidden=mode==='edit';$('browserValueRow').hidden=['folder','rename'].includes(mode);$('browserFormDelete').hidden=!['edit','rename'].includes(mode);$('browserForm').hidden=false;$('browserReveal').disabled=['folder','rename'].includes(mode);maskEditingValue();const input=mode==='edit'?$('browserValue'):$('browserName');input.focus();if(mode==='rename')input.select();}
+function browserStart(mode){if(mode==='rename'&&!browserCanRename(browserSelection))return;invalidate();browserMode=mode;$('browserName').value=mode==='rename'?String(browserSelection.path.at(-1)):'';$('browserValue').value='';$('browserFormTitle').textContent=mode==='folder'?'New folder':mode==='create'?'New secret':mode==='rename'?'Rename folder':'Change secret value';$('browserNameRow').hidden=mode==='edit';$('browserValueRow').hidden=['folder','rename'].includes(mode);$('browserFormDelete').hidden=!['edit','rename'].includes(mode);$('browserForm').hidden=false;$('browserReveal').disabled=['folder','rename'].includes(mode);maskEditingValue();const input=mode==='edit'?$('browserValue'):$('browserName');input.focus();if(mode==='rename')input.select();startBrowserType(mode);}
 function generateEditorPassword(length,symbols){
  if(!Number.isInteger(length)||length<12||length>128)throw Error('Choose a password length from 12 to 128 characters.');
  if(!secureOrigin()||!window.crypto?.getRandomValues)throw Error('Secure password generation is unavailable in this browser.');
@@ -352,8 +370,144 @@ run($('browserSubmit'),async()=>{if(!snapshot||browserReadonly())throw Error('Th
  const renamed=[...entry.path.slice(0,-1),newName];if(browserEntries().some(e=>samePath(e.path,renamed)))throw Error('That name already exists in this folder.');
  $('path').value=JSON.stringify(entry.path);const op=typeof nativeOperationForSelection==='function'?nativeOperationForSelection('rename',{newName}):{kind:'rename',...target(),newName};
  await review(op,'Rename folder “'+entry.path.map(String).join(' / ')+'” to “'+newName+'”. Its contents stay unchanged.');$('browserForm').hidden=true;renderSecretBrowser(false);return;
- }const parent=browserEntries().find(e=>samePath(e.path,browserFolder));let path;if(browserMode==='edit'){if(!browserSelection||browserSelection.type!=='string')throw Error('Select a text secret to change.');path=browserSelection.path;}else{if(parent?.type!=='object'||browserFolder.length>=12)throw Error('Choose a writable folder.');const name=$('browserName').value.trim();if(!name||name.startsWith('__')||/[\x00-\x1f\x7f]/.test(name)||new TextEncoder().encode(name).length>160)throw Error('Enter a valid name (up to 160 bytes, without control characters or a leading double underscore).');path=[...browserFolder,name];if(browserEntries().some(e=>samePath(e.path,path)))throw Error('That name already exists in this folder.');}
- $('path').value=JSON.stringify(path);const mode=browserMode==='edit'?'replace':'create';const json=browserMode==='folder'?'{}':JSON.stringify($('browserValue').value);try{const op=typeof nativeOperationForSelection==='function'?nativeOperationForSelection('save',{mode,json}):{kind:'save',...target(),mode,json};await review(op,(mode==='replace'?'Change ':'Create ')+path.map(String).join(' / ')+'. Confirm with your passkey.');$('browserForm').hidden=true;renderSecretBrowser(false);}finally{$('browserValue').value='';maskEditingValue();}
+ }const parent=browserEntries().find(e=>samePath(e.path,browserFolder));let path;if(browserMode==='edit'){if(!browserSelection||(!snapshot?.native?.referenceTypes&&browserSelection.type!=='string'))throw Error('Select a secret to change.');path=browserSelection.path;}else{if(!['object',...(snapshot?.native?.referenceTypes?['array']:[])].includes(parent?.type)||browserFolder.length>=12)throw Error('Choose a writable folder.');const name=parent.type==='array'?parent.children:$('browserName').value.trim();if(parent.type==='object'&&(!name||name.startsWith('__')||/[\x00-\x1f\x7f]/.test(name)||new TextEncoder().encode(name).length>160))throw Error('Enter a valid name (up to 160 bytes, without control characters or a leading double underscore).');path=[...browserFolder,name];if(browserEntries().some(e=>samePath(e.path,path)))throw Error('That name already exists in this folder.');}
+ $('path').value=JSON.stringify(path);const mode=browserMode==='edit'?'replace':'create';if(!$('browserTypeRow').hidden&&snapshot.native?.referenceTypes&&$('browserType').value==='reference'&&browserMode!=='folder'){
+  if(!browserReferenceSource)throw Error('Choose the source for this reference.');
+  await reviewReference('link',browserReferenceSource,[{scope:$('scope').value,path,mode}]);
+  $('browserForm').hidden=true;return;
+ }const json=browserMode==='folder'?'{}':browserTypedValue();try{const op=typeof nativeOperationForSelection==='function'?nativeOperationForSelection('save',{mode,json}):{kind:'save',...target(),mode,json};await review(op,(mode==='replace'?'Change ':'Create ')+path.map(String).join(' / ')+'. Confirm with your passkey.');$('browserForm').hidden=true;renderSecretBrowser(false);}finally{$('browserValue').value='';maskEditingValue();}
+});
+
+let browserReferenceSource=null,browserPickerMode='',browserPickerSelection=[];
+const referenceLabel=entry=>(entry.scope==='global'?'Global':'Local')+' / '+(entry.path.map(String).join(' / ')||'All secrets');
+function clearReferencePreview(){
+ const preview=$('browserReferenceBranch');
+ if(!preview)return;preview.replaceChildren();preview.hidden=true;
+ if($('browserSourcePicker').open)$('browserSourcePicker').close();
+}
+function renderBrowserReferences(entry,readonly){
+ const enabled=snapshot?.native?.referenceTypes&&['global','local'].includes($('scope').value);
+ const link=enabled&&entry?.type==='reference';
+ $('browserReferenceDetails').hidden=!link;
+ $('browserReferenceLabel').textContent=link?(entry.source?'Reference to '+referenceLabel(entry.source)+' · '+entry.source.type:'Reference source unavailable')+(entry.referenceProblem?' · '+entry.referenceProblem:''):'';
+ $('browserReferenceOpen').disabled=!entry?.source;
+ $('browserReferencePreview').disabled=!entry?.source||!!entry.referenceProblem;
+ $('browserReferenceCopy').disabled=readonly||!entry?.source||!!entry.referenceProblem;
+ $('browserReferenceDuplicate').disabled=$('browserReferenceCopy').disabled;
+ $('browserReferenceActions').hidden=!enabled||!entry?.path.length||readonly;
+ const uses=$('browserReferenceUses');uses.hidden=!enabled||!entry?.usedBy?.length;
+ const users=$('browserReferenceUsers');users.replaceChildren();
+ const count=entry?.usedByCount??entry?.usedBy?.length??0;
+ $('browserReferenceUseCount').textContent='Used by '+count+' '+(count===1?'reference':'references')+(count>30?' · first 30 shown':'');
+ if(!uses.hidden)for(const use of entry.usedBy){const li=document.createElement('li'),button=document.createElement('button');button.textContent=referenceLabel(use);button.addEventListener('click',()=>openReferenceSource(use));li.append(button);users.append(li);}
+}
+function openReferenceSource(entry){
+ if(!entry)return;
+ $('scope').value=entry.scope;$('scope').dispatchEvent(new Event('change'));
+ browserNavigate(entry.path.slice(0,-1));
+ const node=browserEntries().find(row=>samePath(row.path,entry.path));
+ if(node){if(!entry.path.length)browserNavigate([]);else browserPick(node);}
+}
+function startBrowserType(mode){
+ const supported=snapshot?.native?.referenceTypes&&['global','local'].includes($('scope').value);
+ $('browserTypeRow').hidden=!supported||!['create','edit'].includes(mode);
+ $('browserType').value=mode==='edit'&&supported?(browserSelection.type==='integer'?'number':browserSelection.type):'string';
+ browserReferenceSource=mode==='edit'&&browserSelection?.source?{scope:browserSelection.source.scope,path:browserSelection.source.path}:null;
+ if(mode==='create'&&supported&&browserEntries().find(row=>samePath(row.path,browserFolder))?.type==='array')$('browserNameRow').hidden=true;
+ renderBrowserValueType();
+}
+function renderBrowserValueType(){
+ const typed=!$('browserTypeRow').hidden,type=$('browserType').value;
+ $('browserReferenceRow').hidden=!typed||type!=='reference';
+ if(typed)$('browserValueRow').hidden=['reference','null'].includes(type);
+ const ready=snapshot?.native?.overview?.globalReferencesReady;
+ $('browserSourceSelected').textContent=(browserReferenceSource?referenceLabel(browserReferenceSource):'Choose a value, array, or folder.')+($('scope').value==='global'&&ready===false?' · Waiting for Global peer support.':'');
+ $('browserGenerate').hidden=typed&&type!=='string';
+}
+function browserTypedValue(){
+ const type=$('browserTypeRow').hidden?'string':$('browserType').value;
+ const input=$('browserValue').value;
+ if(type==='string')return JSON.stringify(input);
+ if(type==='null')return 'null';
+ const value=JSON.parse(input);
+ const actual=Array.isArray(value)?'array':value===null?'null':typeof value;
+ if(actual!==type)throw Error('Enter a valid JSON '+type+'.');
+ return JSON.stringify(value);
+}
+async function reviewReference(action,source,destinations){
+ const lines=destinations.map(destination=>referenceLabel(destination));
+ const text={link:'Use the current value or branch from ',copy:'Save an independent copy of ',duplicate:'Copy the reference at ',move:'Move '}[action]+referenceLabel(source)+'.\n'+lines.join('\n');
+ await review({kind:'nativeReferenceEdit',action,source,destinations,revision},text);
+}
+function renderBrowserPicker(){
+ const scope=$('browserSourceScope').value,query=$('browserSourceSearch').value.toLowerCase();
+ const list=$('browserSourceList');list.replaceChildren();
+ const rows=(snapshot?.[scope]||[]).filter(row=>(!['move','duplicate'].includes(browserPickerMode)||['object','array'].includes(row.type))&&(browserPickerMode!=='duplicates'||row.path.length)&&referenceLabel({scope,path:row.path}).toLowerCase().includes(query));
+ for(const row of rows.slice(0,200)){
+  const entry={scope,path:row.path};
+  const label=document.createElement('label'),input=document.createElement('input');
+  input.type=browserPickerMode==='duplicates'?'checkbox':'radio';input.name='browserSourcePath';
+  input.checked=browserPickerSelection.some(item=>item.scope===scope&&samePath(item.path,row.path));
+  input.addEventListener('change',()=>{
+   if(browserPickerMode!=='duplicates'){browserPickerSelection=[entry];if(['move','duplicate'].includes(browserPickerMode))$('browserMoveNameRow').hidden=row.type==='array';return;}
+   browserPickerSelection=browserPickerSelection.filter(item=>item.scope!==scope||!samePath(item.path,row.path));
+   if(input.checked)browserPickerSelection.push(entry);renderBrowserPicker();
+  });
+  label.append(input,document.createTextNode(' '+referenceLabel(entry)+' · '+row.type));
+  const item=document.createElement('div');item.append(label);list.append(item);
+ }
+ $('browserSourceHelp').textContent=(rows.length>200?'Filter to narrow the first 200 matches. ':'')+(browserPickerMode==='duplicates'?browserPickerSelection.length+' selected destinations. Each is replaced after review.':'Values stay masked.');
+}
+function openBrowserPicker(mode){
+ browserPickerMode=mode;
+ browserPickerSelection=mode==='source'&&browserReferenceSource?[browserReferenceSource]:[];
+ const scope=$('scope').value;
+ $('browserSourceTitle').textContent={source:'Choose source',duplicates:'Choose duplicates to replace',move:'Choose destination folder',duplicate:'Choose folder for reference copy'}[mode];
+ $('browserSourceScope').value=mode==='source'&&browserReferenceSource?browserReferenceSource.scope:scope;
+ $('browserSourceScope').disabled=['move','duplicate'].includes(mode)||(mode==='source'&&scope==='global');
+ $('browserSourceScope').querySelector('[value="global"]').disabled=mode==='duplicates'&&scope==='local';
+ $('browserSourceSearch').value='';$('browserMoveNameRow').hidden=!['move','duplicate'].includes(mode);
+ $('browserMoveName').value=String(browserSelection?.path.at(-1)??'');
+ renderBrowserPicker();$('browserSourcePicker').showModal();
+}
+$('browserType').addEventListener('change',renderBrowserValueType);
+$('browserSourceChoose').addEventListener('click',()=>openBrowserPicker('source'));
+$('browserConvertDuplicates').addEventListener('click',()=>openBrowserPicker('duplicates'));
+$('browserMoveEntry').addEventListener('click',()=>openBrowserPicker('move'));
+$('browserReferenceDuplicate').addEventListener('click',()=>openBrowserPicker('duplicate'));
+$('browserReplaceEntry').addEventListener('click',()=>browserStart('edit'));
+$('browserSourceScope').addEventListener('change',renderBrowserPicker);
+$('browserSourceSearch').addEventListener('input',renderBrowserPicker);
+$('browserSourceCancel').addEventListener('click',()=>$('browserSourcePicker').close());
+$('browserReferenceOpen').addEventListener('click',()=>openReferenceSource(browserSelection?.source));
+run($('browserReferencePreview'),async ticket=>{
+ const entry=browserSelection,scope=$('scope').value;
+ const result=await api('nativeReferencePreview',{scope,path:entry.path},ticket);
+ const preview=$('browserReferenceBranch');preview.replaceChildren();
+ for(const row of result.entries){
+  const item=document.createElement('li');item.textContent=(row.path.map(String).join(' / ')||'Selected entry')+' · '+row.type;preview.append(item);
+ }
+ if(result.truncated){const note=document.createElement('li');note.textContent='Open the source for the remaining entries.';preview.append(note);}
+ preview.hidden=false;
+});
+run($('browserReferenceCopy'),()=>{const entry={scope:$('scope').value,path:browserSelection.path};return reviewReference('copy',entry,[{...entry,mode:'replace'}]);});
+run($('browserSourceApply'),async()=>{
+ if(!browserPickerSelection.length)throw Error('Select an entry first.');
+ if(browserPickerMode==='source'){
+  browserReferenceSource=browserPickerSelection[0];$('browserSourcePicker').close();renderBrowserValueType();return;
+ }
+ const source={scope:$('scope').value,path:browserSelection.path};
+ if(['move','duplicate'].includes(browserPickerMode)){
+  const folder=browserPickerSelection[0];
+  const destination=snapshot[folder.scope].find(row=>samePath(row.path,folder.path));
+  if(!destination)throw Error('The destination folder changed. Refresh and try again.');
+  const name=destination.type==='array'?destination.children:$('browserMoveName').value.trim();
+  if(name==='')throw Error('Enter the new entry name.');
+  await reviewReference(browserPickerMode,source,[{scope:folder.scope,path:[...folder.path,name],mode:'create'}]);
+ }else{
+  await reviewReference('link',source,browserPickerSelection.map(entry=>({...entry,mode:'replace'})));
+ }
+ $('browserSourcePicker').close();
 });
 
 /* %%BOOTSTRAP%% */

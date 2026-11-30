@@ -18,7 +18,7 @@ final class SecretsBackendSharedGlobal
     }
     private static function flatten(array $node,array $path=[],array &$out=[]): array
     {
-        if($path)$out[self::key($path)]=['path'=>$path,'node'=>$node['type']==='object'?['type'=>'object','entries'=>[]]:self::normalizeNode($node)];
+        if($path)$out[self::key($path)]=['path'=>$path,'node'=>$node['type']==='object'?(['type'=>'object','entries'=>[]]+array_intersect_key($node,['id'=>true])):self::normalizeNode($node)];
         if($node['type']==='object')foreach($node['entries']as$e)self::flatten($e['node'],[...$path,$e['key']],$out);
         return $out;
     }
@@ -26,7 +26,7 @@ final class SecretsBackendSharedGlobal
     public static function validate(array $m): void
     {
         if(array_keys($m)!==['format','clock','records']&&array_diff(array_keys($m),['format','clock','records']))throw new RuntimeException('Unexpected shared Global fields.');
-        if(($m['format']??'')!=='SECB.SharedGlobal.1'||!is_array($m['clock']??null)||!is_array($m['records']??null)||count($m['clock'])>64||count($m['records'])>5000)throw new RuntimeException('Unsupported or oversized shared Global state.');
+        if(!in_array($m['format']??'', ['SECB.SharedGlobal.1','SECB.SharedGlobal.2'],true)||!is_array($m['clock']??null)||!is_array($m['records']??null)||count($m['clock'])>64||count($m['records'])>5000)throw new RuntimeException('Unsupported or oversized shared Global state.');
         foreach($m['clock']as$id=>$counter){if(!is_string($id)||!preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/D',$id)||!is_string($counter)||!preg_match('/^[1-9][0-9]{0,17}$/D',$counter))throw new RuntimeException('Invalid Global version clock.');}
         foreach($m['records']as$key=>$r){
             if(!is_array($r)||array_diff(array_keys($r),['path','versions'])||!is_array($r['path']??null)||!$r['path']||!is_array($r['versions']??null)||!$r['versions']||count($r['versions'])>64)throw new RuntimeException('Invalid Global register.');
@@ -34,13 +34,14 @@ final class SecretsBackendSharedGlobal
             if($key!==self::key($r['path']))throw new RuntimeException('Global path binding failed.');
             foreach($r['versions']as$id=>$v){
                 if(!is_array($v)||array_diff(array_keys($v),['counter','node'])||!isset($m['clock'][$id],$v['counter'])||!array_key_exists('node',$v)||!is_string($v['counter'])||!preg_match('/^[1-9][0-9]{0,17}$/D',$v['counter'])||self::cmp($v['counter'],$m['clock'][$id])>0)throw new RuntimeException('Invalid Global version.');
-                if($v['node']!==null){if(!is_array($v['node']))throw new RuntimeException('Invalid Global value.');$n=self::normalizeNode(SecretsBackendTree::parseBounded(SecretsBackendCodec::json(SecretsBackendTree::value($v['node'])),524288));if(self::hash($n)!==self::hash($v['node'])||($n['type']==='object'&&$n['entries']))throw new RuntimeException('Invalid Global typed value.');}
+                if($v['node']!==null){if(!is_array($v['node']))throw new RuntimeException('Invalid Global value.');SecretsBackendTree::validateTyped($v['node'],524288,true);$n=self::normalizeNode($v['node']);if(self::hash($n)!==self::hash($v['node'])||($n['type']==='object'&&$n['entries'])||($m['format']==='SECB.SharedGlobal.1'&&SecretsBackendTree::hasReferenceMetadata($n)))throw new RuntimeException('Invalid Global typed value.');}
             }
         }
     }
     public static function join(array $a,array $b): array
     {
         self::validate($a);self::validate($b);$out=self::empty();
+        if ($a['format']==='SECB.SharedGlobal.2'||$b['format']==='SECB.SharedGlobal.2') $out['format']='SECB.SharedGlobal.2';
         foreach(array_unique([...array_keys($a['clock']),...array_keys($b['clock'])])as$id)$out['clock'][$id]=self::cmp($a['clock'][$id]??'0',$b['clock'][$id]??'0')>=0?($a['clock'][$id]??'0'):$b['clock'][$id];
         foreach(array_unique([...array_keys($a['records']),...array_keys($b['records'])])as$key){
             $x=$a['records'][$key]??null;$y=$b['records'][$key]??null;$versions=[];
@@ -63,7 +64,7 @@ final class SecretsBackendSharedGlobal
             foreach($names as$name){$child=$build([...$path,(string)$name]);if($child!==null)$entries[]=['key'=>(string)$name,'node'=>$child];}
             if(count($entries)>200)throw new RuntimeException('Merged Global folder exceeds 200 entries. Split it into folders before sharing.');
             if(!$path)return ['type'=>'object','entries'=>$entries];
-            $candidates=[];foreach($m['records'][$key]['versions']??[]as$id=>$v){$node=$v['node'];if(($node['type']??'')==='object')$node=['type'=>'object','entries'=>$entries];$hash=self::hash($node);if(!isset($candidates[$hash]))$candidates[$hash]=['id'=>$hash,'node'=>$node,'platforms'=>[]];$candidates[$hash]['platforms'][]=$id;}
+            $candidates=[];foreach($m['records'][$key]['versions']??[]as$id=>$v){$node=$v['node'];if(($node['type']??'')==='object')$node['entries']=$entries;$hash=self::hash($node);if(!isset($candidates[$hash]))$candidates[$hash]=['id'=>$hash,'node'=>$node,'platforms'=>[]];$candidates[$hash]['platforms'][]=$id;}
             // A concurrent child creation survives deletion/replacement of its parent.
             if($entries&&!array_filter($candidates,static fn($c)=>($c['node']['type']??'')==='object')){$node=['type'=>'object','entries'=>$entries];$hash=self::hash($node);$candidates[$hash]=['id'=>$hash,'node'=>$node,'platforms'=>[]];}
             $provenance=$m['clock'];
@@ -92,6 +93,9 @@ final class SecretsBackendSharedGlobal
     private static function write(array $m,string $author,array $changes): array
     {
         if(!$changes)return $m;$counter=SecretsBackendCodec::increment($m['clock'][$author]??'0');$m['clock'][$author]=$counter;
+        foreach($changes as $entry) {
+            if ($entry['node']!==null && SecretsBackendTree::hasReferenceMetadata($entry['node'])) $m['format']='SECB.SharedGlobal.2';
+        }
         foreach($changes as$key=>$entry)$m['records'][$key]=['path'=>$entry['path'],'versions'=>[$author=>['counter'=>$counter,'node'=>$entry['node']]]];
         ksort($m['clock'],SORT_STRING);ksort($m['records'],SORT_STRING);self::validate($m);return $m;
     }

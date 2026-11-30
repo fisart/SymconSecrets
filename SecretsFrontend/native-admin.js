@@ -339,6 +339,13 @@ function renderMailbox(){
  $('mailboxSummary').textContent=localActions+' approval(s) need your action on this server · '+pending+' waiting for delivery, another server or confirmation.';
  $('mailboxCoverage').textContent=(!m?'Update this backend to load the Mailbox. ':overviewRefreshFailed?'Refresh failed. Last shown states are unconfirmed. ':'')+'Remote summaries arrive with existing background checks. Unavailable, stale or older servers remain unknown. Request times are shown only when recorded; existing workflows may have no saved timestamp. Completed entries are retained while their workflow records exist.';
  const list=$('mailboxRows');list.replaceChildren();let count=0;
+ const issues=snapshot?.native?.overview?.referenceProblems||[];
+ if(['all','local'].includes($('mailboxServer').value)){
+  for(const issue of issues){
+   count++;
+   nativeRow(list,'Broken reference · '+referenceLabel(issue),issue.message,[['Open reference',()=>{tab('secrets');openReferenceSource(issue);} ]]);
+  }
+ }
  for(const node of nodes){if($('mailboxServer').value==='local'&&!node.local||!['all','local'].includes($('mailboxServer').value)&&$('mailboxServer').value!==node.id)continue;
   const heading=document.createElement('h3');heading.textContent=node.name+(node.local?' · this server':'');list.append(heading);
   const stamp=node.checkedAt?new Date(node.checkedAt*1000).toLocaleString():'not confirmed';

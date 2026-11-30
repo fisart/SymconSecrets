@@ -96,7 +96,7 @@ final class SecretsBackendLegacyImport
             if($stats[$scope]['skipped']){$trees[$scope]=$state['vault'][$scope];continue;}
             $trees[$scope]=self::merge($state['vault'][$scope],$source[$scope],$policy,$stats[$scope]);
             // Enforce the native limits on the complete merged hierarchy before approval.
-            SecretsBackendTree::parseBounded(SecretsBackendCodec::json(SecretsBackendTree::value($trees[$scope])),$limit);
+            SecretsBackendTree::validateTyped($trees[$scope],$limit,$scope==='global');
         }
         return ['trees'=>$trees,'summary'=>$stats,'scope'=>$importScope];
     }

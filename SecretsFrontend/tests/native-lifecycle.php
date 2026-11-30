@@ -126,6 +126,22 @@ try {
     $request['cookie']=explode(';',$login['cookie'])[0];$request['csrf']=$login['data']['csrf'];
     secExpect(count($invoke('session')['data']['credentials'])===2,'Exact candidate not installed.');
     secReject(static fn()=>$invoke('enrollmentOptions',['code'=>'old-code']),'Legacy native enrollment remained reachable.');
+    if (!($GLOBALS['emergencyRuntimeTest']??false)) {
+        $revision=$invoke('session')['data']['revision'];
+        $reference=['kind'=>'nativeReferenceEdit','action'=>'link','source'=>['scope'=>'global','path'=>['ASK']],
+            'destinations'=>[['scope'=>'local','path'=>['Application login'],'mode'=>'create']],'revision'=>$revision];
+        $prepared=json_decode(json_encode($invoke('prepare',['operation'=>$reference])['data']),true);
+        secExpect($prepared['reviewSummary']['source']===$reference['source']&&!str_contains(json_encode($prepared),'NATIVE-SECRET-CANARY'),'Reference review did not bind the exact source or leaked a value.');
+        $invoke('approve',['challengeId'=>$prepared['challengeId'],'credential'=>secAssertion($secondKey,$prepared['options']['challenge'],2)]);
+        $listed=$invoke('session')['data'];
+        secExpect($listed['native']['referenceTypes']===true&&!str_contains(json_encode($listed),'NATIVE-SECRET-CANARY'),'Session did not advertise safe reference metadata.');
+        $preview=$callHTTP('nativeReferencePreview',['scope'=>'local','path'=>['Application login']],array_replace($httpServer,['HTTP_COOKIE'=>$request['cookie'],'HTTP_X_CSRF_TOKEN'=>$request['csrf']]));
+        secExpect($preview['status']===200&&str_contains($preview['body'],'Pass')&&!str_contains($preview['body'],'NATIVE-SECRET-CANARY'),'Authenticated HTTP branch preview was unavailable or revealed a value.');
+        $revealed=$invoke('sessionReveal',['operation'=>['kind'=>'reveal','scope'=>'local','path'=>['Application login'],'revision'=>$listed['revision']]])['data'];
+        secExpect(str_contains(json_encode($revealed),'NATIVE-SECRET-CANARY'),'Approved reference was not resolved through real session reveal.');
+        secReject(fn()=>$invoke('prepare',['operation'=>['kind'=>'delete','scope'=>'global','path'=>['ASK'],'revision'=>$listed['revision']]]),'In-use source deletion reached passkey approval.');
+        echo "PASS authenticated reference creation, scoped masked HTTP preview and session reveal\n";
+    }
     foreach(glob($root.'/data/*')?:[]as$file)if(is_file($file))secExpect(!str_contains(file_get_contents($file),'NATIVE-SECRET-CANARY'),'Native value was written in plaintext.');
     $front->properties['TrustedHTTPSProxyIPs']='["192.0.2.1"]';$back->ApplyChanges();
     secExpect(!$back->Recover(),'Changed protected frontend trust activated a native runtime.');

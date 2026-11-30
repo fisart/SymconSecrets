@@ -134,6 +134,18 @@ Mailbox approvals apply directly with a fresh passkey or required hardware key. 
 
 Objects are graphical folders; lists and scalar types remain typed. The advanced editor supports lists, numbers, booleans and JSON null. A path such as ["Accounts", 0, "Password"] uses strings for object keys and integers for list positions. It must be a JSON list, not a slash-delimited guess. Root object data, a stored null and a deletion marker are different concepts.
 
+### Share one value or branch through references
+
+Select **New secret**, enter the key the application expects, and select **Type → Reference → Choose source**. The picker shows paths and types with values masked. Select a value, an array or an object branch, then **Save** and review the exact source and destination before confirming with your passkey. The same editor offers String, Number, Boolean, Null, Object and Array for ordinary values. Enter text for String or JSON for the other editable types.
+
+Select a reference to see its source and use **Preview branch** for a masked view of the resolved structure. Use **Open source** to edit the canonical secret. **Used by** lists references from the current installation. A rename or move within a scope keeps target identities. To consolidate existing duplicates, select the canonical entry and choose **Replace duplicates with references**, then select the destinations. **Copy reference** creates another entry pointing at the same source. **Convert to independent copy** takes a snapshot of the resolved value or branch at approval.
+
+Symcon resolves each application read from one vault snapshot. Existing SEC reads receive the same values and array shapes. Machine grants need permission for the selected entry and each reference target. Global can reference Global. Local can reference Global or Local. Application writes that would overwrite a reference are refused. A source in use can be changed through the administrator review and cannot be deleted while known references still use it. A missing, ambiguous or conflicting source blocks the affected read. Overview and Mailbox report broken references.
+
+Update all Global participants to build 25 or newer before creating Global references. An installation waits for authenticated support from every mesh participant it needs to reach. If the editor is still waiting, let the normal background checks complete and verify that the expected peers are connected. Assigning the first stable ID to a Global source also needs peer support, even when the destination is Local.
+
+Encrypted backups retain references. Restore-values checks the graph before applying it. A Local recovery copy remaps both Global and Local source identities into that copy. Older versions cannot interpret the new Global format or typed backups with references. Use a verified pre-reference backup if a downgrade is required.
+
 ## 7. Sign-in, sessions and approvals
 
 A passkey signs in at the selected exact HTTPS origin. A successful sign-in authorizes ordinary browsing/reveal under the current policy. It does not make every later change automatically acceptable: mutations, grants, pairing, restore and security-policy changes require fresh approval of their exact summary. Hardware-protected reveal may also require its own eligible key.

@@ -44,6 +44,7 @@ try{
  if($GLOBALS['mailboxTest']??false)require __DIR__.'/mailbox-operations.php';
  if($GLOBALS['meshStatusTest']??false)require __DIR__.'/mesh-status-operations.php';
  if($GLOBALS['nativeHealthTest']??false)require __DIR__.'/native-health-operations.php';
+ if($GLOBALS['secretReferencesTest']??false)require __DIR__.'/secret-references-operations.php';
  if($GLOBALS['fullPeerRoutesTest']??false)require __DIR__.'/full-peer-routes-operations.php';
  $saved=$models();$stores[1]->invalidate();$restart=new SecretsBackendNativeStore($roots[1].'/data',$roots[1].'/keys','fresh-runtime');$restart->recover();$ok(SecretsBackendNativeStore::canonical($restart->read()['state']['native']['sharedGlobal'])===$saved[1],'Restart lost shared version history.');
  $key=SecretsBackendCodec::b64(random_bytes(32));$backup=SecretsBackendNativeBackup::decrypt(SecretsBackendNativeBackup::encrypt($stores[0],$key),$key,$stores[0]->metadata()['capacityBytes']);$ok(SecretsBackendNativeStore::canonical($backup['state']['native']['sharedGlobal'])===$saved[0],'Encrypted backup lost version history.');

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/NativeStore.php';
+require_once __DIR__.'/SecretReferences.php';
 require_once __DIR__.'/NativePeer.php';
 
 /** Application-data compatibility only. Identity material never enters the legacy data view. */
@@ -60,55 +61,62 @@ final class SecretsBackendLegacyAPI
         $path=SecretsBackendEmergency::arguments($method,$args);
         SecretsBackendSharedGlobal::assertPath($s,$path,false);
         if($method==='GetKeys'){
-            $root=self::value($s['vault']['global']);
-            return json_encode(array_values(array_filter(array_keys($root),static fn($k)=>!str_starts_with((string)$k,'__'))),JSON_THROW_ON_ERROR);
+            return self::keys($s['vault']['global']);
         }
-        $node=SecretsBackendTree::at($s['vault']['global'],$path);
+        $node=(new SecretsBackendSecretReferences($s,true))->read('global',$path,null,true);
         if($method==='GetSecret')return self::encoded(self::value($node));
         $value=self::value($node);$out=[];
         if(is_array($value))foreach($value as$k=>$v)if(!is_array($v)&&$k!=='__folder')$out[]=['Key'=>$k,'Value'=>(string)$v];
         return $out;
     }
+    private static function keys(array $tree): string
+    {
+        return json_encode(array_keys(array_fill_keys(array_column($tree['entries'],'key'),true)),JSON_THROW_ON_ERROR);
+    }
+
     public function GetKeys(): string
     {
         return $this->read(static function(array $s):string{
-            $root=self::value(isset($s['native']['sharedGlobal'])?SecretsBackendSharedGlobal::available($s):$s['vault']['global']);
-            return json_encode(array_values(array_filter(array_keys($root),static fn($k)=>!str_starts_with((string)$k,'__'))),JSON_THROW_ON_ERROR);
+            return self::keys(SecretsBackendSharedGlobal::available($s));
         },__FUNCTION__);
     }
     public function GetSecret(string $ident): string
     {
         return $this->read(static function(array $s)use($ident):string{
-            if($ident==='__LOCAL__')return self::encoded(self::value($s['vault']['local']));
+            if($ident==='__LOCAL__')return self::encoded(self::value((new SecretsBackendSecretReferences($s))->read('local',[])));
             if(str_starts_with($ident,'__'))throw new RuntimeException('Legacy identity/internal areas are unavailable through the application API.');
             if(isset($s['native']['sharedGlobal']))SecretsBackendSharedGlobal::assertPath($s,[$ident],false);
-            $root=self::value($s['vault']['global']);if(!array_key_exists($ident,$root))throw new RuntimeException('Application record is unavailable.',2101);
-            return self::encoded($root[$ident]);
+            try { $node=(new SecretsBackendSecretReferences($s))->read('global',[$ident]); }
+            catch (InvalidArgumentException $error) { throw new RuntimeException('Application record is unavailable.',2101,$error); }
+            return self::encoded(self::value($node));
         },__FUNCTION__);
     }
     public function GetExplorerFields(string $ident): array
     {
         return $this->read(static function(array $s)use($ident):array{
             $parts=explode('/',$ident);if(in_array('',$parts,true))return [];
-            if($parts[0]==='__LOCAL__'){$node=self::value($s['vault']['local']);array_shift($parts);}
-            else {if(str_starts_with($parts[0],'__'))throw new RuntimeException('Legacy identity/internal areas are unavailable.');if(isset($s['native']['sharedGlobal']))SecretsBackendSharedGlobal::assertPath($s,$parts,false);$node=self::value($s['vault']['global']);}
-            foreach($parts as$p){if(!is_array($node)||!array_key_exists($p,$node))return [];$node=$node[$p];}
+            $scope = $parts[0]==='__LOCAL__' ? 'local' : 'global';
+            if ($scope==='local') array_shift($parts);
+            elseif (str_starts_with($parts[0],'__')) throw new RuntimeException('Legacy identity/internal areas are unavailable.');
+            try { $node=self::value((new SecretsBackendSecretReferences($s))->read($scope,$parts,null,true)); }
+            catch (InvalidArgumentException $error) { return []; }
             $out=[];if(is_array($node))foreach($node as$k=>$v)if(!is_array($v)&&$k!=='__folder')$out[]=['Key'=>$k,'Value'=>(string)$v];return $out;
         },__FUNCTION__);
     }
     public function ExportLocalSecrets(): string
     {
-        return $this->read(static fn(array $s):string=>json_encode(['__LOCAL__'=>self::value($s['vault']['local'])],JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR),__FUNCTION__);
+        return $this->read(static fn(array $s):string=>json_encode(['__LOCAL__'=>self::value((new SecretsBackendSecretReferences($s))->read('local',[]))],JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR),__FUNCTION__);
     }
     private function write(string $method,array $args,callable $mutate): bool
     {
         $current=$this->store->read();$this->permission($current['state'],'write',true);
         $this->store->change($current['head'],SecretsBackendCodec::uuid(),hash('sha256',SecretsBackendCodec::json([$this->instance,$method,$args])),function(array $s)use($mutate):array{
-            $p=$this->permission($s,'write',true);$before=$s['vault'];$s=$mutate($s,$p);
-            foreach(['global','local']as$scope)SecretsBackendTree::parseBounded(SecretsBackendCodec::json(SecretsBackendTree::value($s['vault'][$scope])),$this->store->metadata()['capacityBytes']);
-            if(SecretsBackendNativeStore::canonical($before)!==SecretsBackendNativeStore::canonical($s['vault'])){
+            $p=$this->permission($s,'write',true);$before=$s;$s=$mutate($s,$p);
+            SecretsBackendSecretReferences::guardMutation($before,$s,true);
+            foreach(['global','local']as$scope)SecretsBackendTree::validateTyped($s['vault'][$scope],$this->store->metadata()['capacityBytes'],$scope==='global');
+            if(SecretsBackendNativeStore::canonical($before['vault'])!==SecretsBackendNativeStore::canonical($s['vault'])){
                 $s['vault']['revision']=SecretsBackendCodec::increment($s['vault']['revision']);
-                if(SecretsBackendNativeStore::canonical($before['global'])!==SecretsBackendNativeStore::canonical($s['vault']['global'])){$s['stream']['globalRevision']=SecretsBackendCodec::increment($s['stream']['globalRevision']);$s=SecretsBackendNativePeer::queueGlobal($s);}
+                if(SecretsBackendNativeStore::canonical($before['vault']['global'])!==SecretsBackendNativeStore::canonical($s['vault']['global'])){$s['stream']['globalRevision']=SecretsBackendCodec::increment($s['stream']['globalRevision']);$s=SecretsBackendNativePeer::queueGlobal($s);}
             }return $s;
         },['action'=>'legacy-write','actor'=>(string)$this->instance,'target'=>$method]);return true;
     }
@@ -157,8 +165,14 @@ final class SecretsBackendLegacyAPI
     {
         if(!$parts){
             $node=self::objectNode($node);
+            $old = [];
+            foreach ($node['entries'] as $entry) $old[$entry['key']] = $entry['node'];
             $node['entries']=array_values(array_filter($node['entries'],static fn($entry)=>in_array($entry['node']['type'],['object','array'],true)));
-            foreach($fields as$key=>$value){$found=false;foreach($node['entries']as&$entry)if($entry['key']===(string)$key){$entry['node']=['type'=>'string','value'=>$value];$found=true;break;}unset($entry);if(!$found)$node['entries'][]=['key'=>(string)$key,'node'=>['type'=>'string','value'=>$value]];}
+            foreach ($fields as $key=>$value) {
+                $replacement = ['type'=>'string','value'=>$value]+array_intersect_key($old[$key]??[],['id'=>true]);
+                $mode = in_array($old[$key]['type']??'', ['object','array'],true) ? 'replace' : 'create';
+                SecretsBackendTree::edit($node,[(string)$key],$replacement,$mode);
+            }
             return;
         }
         $part=array_shift($parts);

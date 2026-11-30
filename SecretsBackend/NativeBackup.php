@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/NativeStore.php';
+require_once __DIR__.'/SecretReferences.php';
 require_once __DIR__ . '/NativePeer.php';
 require_once __DIR__ . '/Tree.php';
 require_once __DIR__ . '/../SecretsFrontend/Configuration.php';
@@ -11,14 +12,26 @@ final class SecretsBackendNativeBackup
     public static function localRecoveryNode(array $backup):array
     {
         $state=$backup['state'];$conflicts=isset($state['native']['sharedGlobal'])?SecretsBackendSharedGlobal::view($state['native']['sharedGlobal'])['conflicts']:[];
-        $entries=[['key'=>$conflicts?'globalProjection':'global','node'=>$state['vault']['global']],['key'=>'local','node'=>$state['vault']['local']]];
+        $trees=$state['vault'];
+        if (SecretsBackendTree::hasReferenceMetadata($trees['global']) || SecretsBackendTree::hasReferenceMetadata($trees['local'])) {
+            $trees=SecretsBackendSecretReferences::recoveredTrees($trees);
+            if ($conflicts) {
+                foreach ($conflicts as $conflict) {
+                    // Keep the alternatives below as evidence. A reference in a local recovery
+                    // copy must not resolve through an arbitrary conflict projection.
+                    try { SecretsBackendTree::edit($trees['global'],$conflict['path'],null,'delete'); }
+                    catch (InvalidArgumentException $ignored) {}
+                }
+            }
+        }
+        $entries=[['key'=>$conflicts?'globalProjection':'global','node'=>$trees['global']],['key'=>'local','node'=>$trees['local']]];
         if($conflicts){
             $groups=[];
             foreach(array_chunk($conflicts,100)as$i=>$batch){$records=[];
                 foreach($batch as$c){$versions=[];foreach($c['versions']as$v)$versions[]=['key'=>$v['id'],'node'=>['type'=>'object','entries'=>[
                     ['key'=>'platforms','node'=>['type'=>'string','value'=>implode(', ',$v['platforms'])]],
                     ['key'=>'deleted','node'=>['type'=>'boolean','value'=>$v['node']===null]],
-                    ['key'=>'value JSON','node'=>['type'=>'string','value'=>SecretsBackendCodec::json($v['node']===null?null:SecretsBackendTree::value($v['node']))]]
+                    ['key'=>'value JSON','node'=>['type'=>'string','value'=>SecretsBackendCodec::json($v['node']===null?null:(SecretsBackendTree::hasReferenceMetadata($v['node'])?$v['node']:SecretsBackendTree::value($v['node'])))]]
                 ]]];
                 $records[]=['key'=>$c['digest'],'node'=>['type'=>'object','entries'=>[['key'=>'path','node'=>['type'=>'string','value'=>SecretsBackendCodec::json($c['path'])]],['key'=>'versions','node'=>['type'=>'object','entries'=>$versions]]]]];}
                 $groups[]=['key'=>'Group '.($i+1),'node'=>['type'=>'object','entries'=>$records]];
@@ -48,8 +61,7 @@ final class SecretsBackendNativeBackup
         foreach(['global','local']as$scope){
             $node=$m['state']['vault'][$scope];
             if(($node['type']??'')!=='object')throw new RuntimeException('Invalid backup secret hierarchy.');
-            $normalized=SecretsBackendTree::parseBounded(SecretsBackendCodec::json(SecretsBackendTree::value($node)),$limit);
-            if(SecretsBackendNativePeer::digest($node)!==SecretsBackendNativePeer::digest($normalized))throw new RuntimeException('Invalid backup secret hierarchy.');
+            SecretsBackendTree::validateTyped($node,$limit,$scope==='global');
         }
         if(($m['head']['digest']??'')!==SecretsBackendNativeStore::stateDigest($m['state']))throw new RuntimeException('Backup state/head mismatch.');
         return $m;

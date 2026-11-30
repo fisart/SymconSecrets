@@ -7,6 +7,7 @@ require_once __DIR__.'/MonitoringFreshness.php';
 final class SecretsBackendMeshStatus
 {
     public const FORMAT='SECB.MeshStatus.1';
+    public const REFERENCES='SECB.MeshStatus.References.1';
     public const MAILBOX='SECB.MeshStatus.Mailbox.1';
     public const DETAILS='SECB.MeshStatus.Details.1';
     private $clock;
@@ -50,11 +51,15 @@ final class SecretsBackendMeshStatus
         if($chosen===null)return ['status'=>'MESH_IDLE'];[$p,$url]=$chosen;$previous=$this->record($p,$url);$r=['at'=>$now,'state'=>'unknown','problem'=>null,'httpStatus'=>0,'certificateReason'=>'unknown','failedChecks'=>0,'lastSuccessAt'=>$previous['lastSuccessAt']??null];$report=null;
         try{
             $target=$p;$target['routes']['endpoints']=[$url];
-            $formats=isset($previous['protocol'],$previous['protocolAt'])&&$now-$previous['protocolAt']<3600?array_slice([self::MAILBOX,self::DETAILS,self::FORMAT],array_search($previous['protocol'],[self::MAILBOX,self::DETAILS,self::FORMAT],true)):[self::MAILBOX,self::DETAILS,self::FORMAT];
+            $formats=isset($previous['protocol'],$previous['protocolAt'])&&$now-$previous['protocolAt']<300?array_slice([self::REFERENCES,self::MAILBOX,self::DETAILS,self::FORMAT],array_search($previous['protocol'],[self::REFERENCES,self::MAILBOX,self::DETAILS,self::FORMAT],true)):[self::REFERENCES,self::MAILBOX,self::DETAILS,self::FORMAT];
             foreach($formats as$format){try{$reply=$this->peer->exchange($target,'MESH_STATUS',['format'=>$format],SecretsBackendCodec::uuid());break;}catch(SecretsBackendNativePeerDeliveryFailure $e){if($format===self::FORMAT||$e->problem!=='http'||$e->httpStatus!==403)throw $e;}}
             SecretsBackendNativePeer::exact($reply,['requestId','requestKind','requestDigest','status','report']);
             if($reply['status']!=='MESH_STATUS')throw new RuntimeException('Unexpected mesh reply.');
-            self::validate($reply['report'],$p['id']);$report=$reply['report'];$r['protocol']=$format;$r['protocolAt']=($previous['protocol']??null)===$format?($previous['protocolAt']??$now):$now;$r['state']='ok';$r['lastSuccessAt']=$now;
+            self::validate($reply['report'],$p['id']);$report=$reply['report'];
+            if ($format===self::REFERENCES && !$report['truncated']) {
+                $r['referenceMembers'] = array_column($report['links'],'paired','id');
+            }
+            $r['protocol']=$format;$r['protocolAt']=($previous['protocol']??null)===$format?($previous['protocolAt']??$now):$now;$r['state']='ok';$r['lastSuccessAt']=$now;
         }catch(Throwable $e){$r['failedChecks']=min(100,($previous['failedChecks']??0)+1);$r['problem']=$e instanceof SecretsBackendNativePeerDeliveryFailure&&in_array($e->problem,SecretsBackendNativePeerDeliveryFailure::PROBLEMS,true)?$e->problem:'invalid-reply';if($e instanceof SecretsBackendNativePeerDeliveryFailure){$r['httpStatus']=max(0,min(599,$e->httpStatus));$r['certificateReason']=in_array($e->certificateReason,SecretsBackendNativePeerDeliveryFailure::CERTIFICATE_REASONS,true)?$e->certificateReason:'unknown';}$r['state']=$e instanceof SecretsBackendNativePeerDeliveryFailure&&$e->problem==='http'&&in_array($e->httpStatus,[400,403,404],true)?'unknown':'error';}
         $live=$this->store->read()['state']['pairing']['peers'][$p['id']]??null;
         if(!$live||!self::eligible($live)||$live['pairingId']!==$p['pairingId']||$live['epoch']!==$p['epoch']||!in_array($url,$live['routes']['endpoints']??[$live['descriptor']['endpoint']],true))return ['status'=>'MESH_CONNECTION_CHANGED'];
@@ -104,6 +109,31 @@ final class SecretsBackendMeshStatus
         $r=['format'=>self::FORMAT,'id'=>$s['native']['vaultId'],'name'=>substr(SecretsBackendPeerName::address($this->store->identity()['binding']['origin']),0,160),'components'=>$components,'backupService'=>$runtime['backupService']??$unknown,'source'=>$runtime['source']??$unknown,'fallback'=>$runtime['fallback']??false,'activeSource'=>$runtime['activeSource']??null,'conflicts'=>isset($s['native']['sharedGlobal'])?SecretsBackendNativeHealth::stamp($s)['conflicts']:0,'storagePercent'=>($storage=$this->store->metadata())['capacityBytes']>0?min(100,(int)ceil(100*$storage['usedBytes']/$storage['capacityBytes'])):null,'links'=>$links,'ttl'=>$ttl,'truncated'=>false];self::validate($r,$r['id']);return $r;
     }
     /** Cached authenticated observation for this exact active pairing; never authority. */
+    public function referencesReady(array $state): bool
+    {
+        foreach ($state['pairing']['peers'] as $peer) {
+            if (($peer['state'] ?? '') === 'REVOKED') continue;
+            if (!self::eligible($peer)) return false;
+            $members = null;
+            foreach ($peer['routes']['endpoints'] ?? [$peer['descriptor']['endpoint']] as $url) {
+                $record = $this->record($peer,$url);
+                $age = self::age($this->now(), $record['lastSuccessAt'] ?? null);
+                if (($record['protocol'] ?? '') === self::REFERENCES && $age !== null && $age <= 1800
+                    && isset($record['referenceMembers'])) {
+                    $members = $record['referenceMembers'];
+                    break;
+                }
+            }
+            if ($members===null) return false;
+            foreach ($members as $id=>$paired) {
+                if ($id===$state['native']['vaultId']) continue;
+                $connected = $state['pairing']['peers'][$id] ?? null;
+                if (!$paired || !$connected || !self::eligible($connected)) return false;
+            }
+        }
+        return true;
+    }
+
     public function peerReport(array $p):?array {
         if(!self::eligible($p))return null;$r=$this->record($p,'report');
         if(!isset($r['report'])||!in_array($r['endpoint'],$p['routes']['endpoints']??[$p['descriptor']['endpoint']],true))return null;

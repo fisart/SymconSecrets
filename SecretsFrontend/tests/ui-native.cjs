@@ -22,6 +22,7 @@ async function fixture(config={}){
   w.URL.createObjectURL=()=> 'blob:test';w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=function(){};
   w.fetch=async(url,options)=>{if(config.origin&&new URL(url,w.location.href).origin!==config.origin)throw Error('Primary hostname contact is blocked');const r=JSON.parse(options.body);calls.push(r);let data={};
    if(r.action==='nativeOverviewStatus'){if(overviewFailure)throw Error('Status unavailable');data={...n,overview:n.overview||{globalValues:1,localValues:0,credentials:1,hardwareCredentials:0,magicCredentials:0,machines:0,providers:0,pendingEffects:0,storage:n.info},serverTime:n.serverTime||1793656603};}
+   if(r.action==='nativeReferencePreview')data={entries:[{path:['Password'],type:'string',children:0}],truncated:false};
    if(r.action==='nativeGlobalStatus')data={revision:snapshot.revision,global:snapshot.global,local:snapshot.local,sharedGlobal:n.sharedGlobal};
    if(r.action==='status')data={ready:true,enrollmentNeeded:false};if(r.action==='session')data=snapshot;
    if(r.action==='legacySources')data={sources:[{id:6000,name:'Old <safe>',ready:true},{id:6002,name:'Inactive vault',ready:false}]};

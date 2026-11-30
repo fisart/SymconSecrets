@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/BackendStorage.php';
+require_once __DIR__.'/SecretReferences.php';
 require_once __DIR__ . '/ConnectEnrollment.php';
 require_once __DIR__ . '/Tree.php';
 require_once __DIR__ . '/HardwareTrust.php';
@@ -272,7 +273,7 @@ final class SecretsBackendApplication
         if ($this->settings['origin'] !== $this->primaryOrigin() && !SecretsBackendBackupOriginPolicy::credentialFull($current['state'],$current['state']['identity']['credentials'][$session['credential']]) && !in_array($action,['session','list','sessionReveal','sessionTimeout','prepare','approve','logout','nativeOverviewStatus'],true)) throw new RuntimeException('Use the primary address for setup and integration management.');
         if ($action === 'connectCandidateReview') { self::exact($data,['candidate']); $c=$this->connectCandidate($data['candidate'],$current['state']); return ['data'=>['candidate'=>$data['candidate'],'digest'=>SecretsBootstrapVerifier::digest($c),'label'=>$c['entry']['label'],'origin'=>$c['origin'],'administrator'=>$c['entry']['administrator'],'rights'=>$c['rights'],'fingerprint'=>hash('sha256',$c['entry']['publicKey'])]]; }
         if ($action === 'connectDiscovery') { self::exact($data, []); return ['data'=>['permitted'=>true]]; }
-        if ($native instanceof SecretsBackendNativeOperations && in_array($action, ['nativeSetupPreview','nativeSetupRun','nativeSupportStatus','nativeSupportUpload','nativeSupportUploadStatus','nativeOverviewStatus','nativeGlobalStatus','nativePairingStatus','nativeRetryPeerDelivery','legacySources','legacyPreview','nativeUploadBegin','nativeUploadChunk','nativeUploadFinish','nativeOperationStatus'], true)) return ['data' => $native->request($action, $data)];
+        if ($native instanceof SecretsBackendNativeOperations && in_array($action, ['nativeSetupPreview','nativeSetupRun','nativeSupportStatus','nativeSupportUpload','nativeSupportUploadStatus','nativeOverviewStatus','nativeGlobalStatus','nativeReferencePreview','nativePairingStatus','nativeRetryPeerDelivery','legacySources','legacyPreview','nativeUploadBegin','nativeUploadChunk','nativeUploadFinish','nativeOperationStatus'], true)) return ['data' => $native->request($action, $data)];
         if (in_array($action,['nativeCandidateOptions','nativeCandidateSubmit'],true)) return ['data'=>$this->nativeCandidate($action,$data,$session,$current)];
         if ($action === 'logout') { self::exact($data, []); $this->store->delete($session['hash']); return ['data' => ['loggedOut' => true], 'cookie' => $this->cookieName() . '=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0']; }
         if ($action === 'sessionTimeout') {
@@ -298,7 +299,7 @@ final class SecretsBackendApplication
                 }, $this->audit('reveal', $session['credential'], $target));
             $this->store->refreshAdministratorSession($session['hash']);
             if (in_array($operation['kind'],['nativeReveal','nativeGlobalReveal'],true)) return ['data' => $native->result($operation, $current)];
-            return ['data' => ['fields' => SecretsBackendTree::reveal(SecretsBackendTree::at($operation['scope']==='global'&&isset($current['state']['native'])?SecretsBackendSharedGlobal::available($current['state']):$current['state']['vault'][$operation['scope']], $operation['path'])), 'clearAfterSeconds' => 30]];
+            return ['data' => ['fields' => SecretsBackendTree::reveal((new SecretsBackendSecretReferences($current['state']))->read($operation['scope'],$operation['path'],null,false,true)), 'clearAfterSeconds' => 30]];
         }
         if ($action === 'session' || $action === 'list') {
             self::exact($data, []); $this->store->authorize('metadata', hash('sha256', $session['hash'] . ':' . $current['head']['digest']), $current,
@@ -306,7 +307,7 @@ final class SecretsBackendApplication
             if ($this->store instanceof SecretsBackendNativeStore) $session = $this->store->refreshAdministratorSession($session['hash']) + ['hash' => $session['hash']];
             else { $session['last'] = time(); $this->store->replace($session['hash'], 'session', array_diff_key($session, ['hash' => true]), $session['created'] + 3600); }
             return ['data' => ['authenticated' => true, 'csrf' => $session['csrf'], 'idleLimit' => (int)($session['idleLimit'] ?? 900), 'revision' => $current['state']['vault']['revision'], 'hardware' => $current['state']['policy']['hardware'],
-                'global' => SecretsBackendTree::listing(isset($current['state']['native'])?SecretsBackendSharedGlobal::available($current['state']):$current['state']['vault']['global']), 'local' => SecretsBackendTree::listing($current['state']['vault']['local']),
+                ...(new SecretsBackendSecretReferences($current['state']))->listings(),
                 'native' => $native instanceof SecretsBackendNativeOperations ? $native->metadata($current['state']) : null,
                 'credentials' => array_map(static fn($c) => array_intersect_key($c, array_flip(['id', 'label', 'active', 'hardware', 'aaguid', 'trustVersion', 'tested'])), array_values($current['state']['identity']['credentials']))]];
         }
@@ -321,7 +322,7 @@ final class SecretsBackendApplication
             $this->requestContext['operation']=$data['operation']['kind']??null;
             self::exact($data, ['operation']); $operation = $this->operation($data['operation'], $current['state']);
             $this->rejectionContext = $this->audit($operation['kind'], $session['credential'], SecretsBackendCodec::json(array_intersect_key($operation, array_flip(['kind', 'scope', 'path', 'credentialId']))));
-            if ($this->settings['origin'] !== $this->primaryOrigin() && !SecretsBackendBackupOriginPolicy::credentialFull($current['state'],$current['state']['identity']['credentials'][$session['credential']]) && !in_array($operation['kind'],['save','delete','rename','reveal','nativeReveal','nativeGlobalReveal','nativeGlobalResolve','nativeBackup'],true)) throw new RuntimeException('Use the primary address for administrator changes.');
+            if ($this->settings['origin'] !== $this->primaryOrigin() && !SecretsBackendBackupOriginPolicy::credentialFull($current['state'],$current['state']['identity']['credentials'][$session['credential']]) && !in_array($operation['kind'],['save','delete','rename','reveal','nativeReveal','nativeGlobalReveal','nativeGlobalResolve','nativeReferenceEdit','nativeBackup'],true)) throw new RuntimeException('Use the primary address for administrator changes.');
             $class = str_starts_with($operation['kind'], 'native') && $native instanceof SecretsBackendNativeOperations ? SecretsBackendNativeOperations::actionClass($operation['kind']) : (in_array($operation['kind'], ['save', 'delete', 'rename'], true) ? 'write' : ($operation['kind'] === 'reveal' ? 'reveal' : 'identity'));
             $hardware = $class === 'identity' ? in_array(true, $current['state']['policy']['hardware'], true) : $current['state']['policy']['hardware'][$class];
             if ($operation['kind'] === 'policy' && in_array(true, $operation['hardware'], true)) $hardware = true;
@@ -329,7 +330,7 @@ final class SecretsBackendApplication
             $operationId = SecretsBackendCodec::uuid();
             $args = $this->challenge($current, $eligible, $hardware, 'approval',
                 ['session' => $session['hash'], 'operation' => $operation, 'operationId' => $operationId]);
-            return ['data' => $args + ['requiresHardware' => $hardware, 'operationId' => $operationId, 'reviewSummary' => str_starts_with($operation['kind'], 'native') && $native instanceof SecretsBackendNativeOperations ? $native->summary($operation) : null]];
+            return ['data' => $args + ['requiresHardware' => $hardware, 'operationId' => $operationId, 'reviewSummary' => str_starts_with($operation['kind'], 'native') && $native instanceof SecretsBackendNativeOperations ? $native->summary($operation) : $this->dependencyReview($operation,$current['state'])]];
         }
         if ($action === 'approve') {
             $this->requestContext['stage']='approval';
@@ -361,7 +362,7 @@ final class SecretsBackendApplication
                 }, $this->audit('reveal', $id, SecretsBackendCodec::json([$operation['scope'], $operation['path']])));
                 // The protected counter commit is not permission to read a different record revision.
                 if ($latest['state']['vault']['revision'] !== $operation['revision']) throw new RuntimeException('Record changed before reveal.');
-                return ['data' => ['fields' => SecretsBackendTree::reveal(SecretsBackendTree::at($operation['scope']==='global'&&isset($latest['state']['native'])?SecretsBackendSharedGlobal::available($latest['state']):$latest['state']['vault'][$operation['scope']], $operation['path'])), 'clearAfterSeconds' => 30]];
+                return ['data' => ['fields' => SecretsBackendTree::reveal((new SecretsBackendSecretReferences($latest['state']))->read($operation['scope'],$operation['path'],null,false,true)), 'clearAfterSeconds' => 30]];
             }
             if (str_starts_with($operation['kind'], 'native') && $native instanceof SecretsBackendNativeOperations) {
                 $latest = $this->store->read();
@@ -400,6 +401,26 @@ final class SecretsBackendApplication
         } else throw new InvalidArgumentException('Unknown operation.');
         return $operation;
     }
+    private function dependencyReview(array $operation, array $state): ?array
+    {
+        if (!in_array($operation['kind'],['save','rename','delete'],true)) return null;
+        $uses = (new SecretsBackendSecretReferences($state))->uses($operation['scope'],$operation['path']);
+        if (!$uses) return null;
+        // Validate the same local mutation before presenting a passkey review.
+        $proposed = $state;
+        $scope = $operation['scope'];
+        $path = $operation['path'];
+        if ($operation['kind']==='save') SecretsBackendTree::edit($proposed['vault'][$scope],$path,SecretsBackendTree::parse($operation['json']),$operation['mode']);
+        if ($operation['kind']==='delete') SecretsBackendTree::edit($proposed['vault'][$scope],$path,null,'delete');
+        SecretsBackendSecretReferences::guardMutation($state,$proposed,false);
+        $details=['kind'=>$operation['kind'],'affectedReferences'=>array_slice($uses,0,30),'totalReferences'=>count($uses),'effect'=>'These references will use the updated source. Review any change in its type or structure.'];
+        if ($operation['kind']==='save' && $operation['mode']==='replace') {
+            $details['currentType']=SecretsBackendTree::at($state['vault'][$scope],$path)['type'];
+            $details['reviewedType']=SecretsBackendTree::at($proposed['vault'][$scope],$path)['type'];
+        }
+        return $details;
+    }
+
     private function candidateProfile(array $state): array
     {
         if (!is_callable($this->settings['candidateProfile'] ?? null) || !is_array($state['policy']['management'])) throw new RuntimeException('Security configuration changes are unavailable.');
@@ -419,8 +440,10 @@ final class SecretsBackendApplication
         if (str_starts_with($operation['kind'], 'native') && ($this->settings['nativeOps'] ?? null) instanceof SecretsBackendNativeOperations) return $this->settings['nativeOps']->apply($operation, $state);
         if (in_array($operation['kind'], ['save', 'delete', 'rename'], true)) {
             if ($operation['scope'] === 'global' && isset($state['native']) && !$state['native']['globalWritable']) throw new RuntimeException('This global tree is frozen or owned by a different vault.');
+            $before = $state;
             if($operation['kind']==='rename')SecretsBackendTree::rename($state['vault'][$operation['scope']],$operation['path'],$operation['newName']);
             else SecretsBackendTree::edit($state['vault'][$operation['scope']], $operation['path'], $operation['kind'] === 'save' ? SecretsBackendTree::parse($operation['json']) : null, $operation['kind'] === 'save' ? $operation['mode'] : 'delete');
+            SecretsBackendSecretReferences::guardMutation($before,$state,false);
             $state['vault']['revision'] = SecretsBackendCodec::increment($state['vault']['revision']);
             if ($operation['scope'] === 'global') {
                 $state['stream']['globalRevision'] = SecretsBackendCodec::increment($state['stream']['globalRevision']);
