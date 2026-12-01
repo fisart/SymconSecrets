@@ -241,7 +241,7 @@ trait SecretsFrontendBootstrap
             if($action==='bootstrapProof'&&$data['action']==='applyVerify'&&($result['status']??'')==='ACCEPTED_PENDING'){
                 if($this->RecoverBootstrap()){
                     try{$login=json_decode(SECB_BootstrapLogin($c['plan']['backend']?:$this->ReadPropertyInteger('BackendInstanceID'),$this->InstanceID,$s['intent'],$this->BootstrapRuntime()),true,24,JSON_THROW_ON_ERROR);
-                        return ['data'=>['status'=>'COMMITTED','operation'=>$c['operation']]+$login['data'],'cookie'=>$login['cookie']];
+                        return ['data'=>['status'=>'COMMITTED','operation'=>$c['operation']]+$login['data'],'cookie'=>$login['cookie'], 'portalCookie'=>$login['portalCookie']??''];
                     }catch(Throwable $e){return ['data'=>['status'=>'COMMITTED','operation'=>$c['operation'],'loginRequired'=>true],'cookie'=>''];}
                 }
                 return ['data'=>['status'=>'RECOVERY_REQUIRED','operation'=>$c['operation'],'message'=>'Accepted setup needs recovery. Do not start another setup.'],'cookie'=>''];

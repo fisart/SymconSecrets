@@ -6,6 +6,7 @@ require_once __DIR__ . '/Codec.php';
 require_once __DIR__ . '/BootstrapVerifier.php';
 require_once __DIR__ . '/NativeRelocation.php';
 require_once __DIR__ . '/SharedGlobal.php';
+require_once __DIR__ . '/PortalSessionPolicy.php';
 
 /** One encrypted complete-state journal, implemented solely with supplied PHP. */
 final class SecretsBackendNativeStore implements SecretsBackendStorage
@@ -344,6 +345,15 @@ final class SecretsBackendNativeStore implements SecretsBackendStorage
             $state['operations']['outcomes'][$operationId] = ['requestDigest' => $requestDigest, 'index' => $index, 'result' => 'committed'];
             $head = $changed ? $this->newHead($state, $index) : $expectedHead;
             $this->frame['outcomeHeads'][$operationId] = $head;
+            $minutes = SecretsBackendPortalSessionPolicy::minutes($state);
+            if ($minutes < SecretsBackendPortalSessionPolicy::minutes($this->frame['state'])) {
+                foreach ($this->frame['ephemeral'] as &$entry) {
+                    if ($entry['kind'] === 'portal-session') {
+                        $entry['expires'] = min($entry['expires'], $entry['body']['created'] + $minutes * 60);
+                    }
+                }
+                unset($entry);
+            }
             $this->frame['state'] = $state; $this->frame['head'] = $head; $this->ordinaryChange = $changed && !$maintenance; $this->dirty = true; return $head;
         });
     }
@@ -377,7 +387,7 @@ final class SecretsBackendNativeStore implements SecretsBackendStorage
         $this->locked(function () use ($id, $kind, $body, $expires, $audit): void {
             $this->active(); $this->expire();
             if($kind==='upload'&&count(array_filter($this->frame['ephemeral'],static fn($e)=>$e['kind']==='upload'))>=4)throw new RuntimeException('Finish or expire an existing backup upload before starting another.');
-            if (isset($this->frame['ephemeral'][$id]) || count($this->frame['ephemeral']) >= 512 || $expires > time() + 86400) throw new RuntimeException('Transient state capacity or identity conflict.');
+            if (isset($this->frame['ephemeral'][$id]) || count($this->frame['ephemeral']) >= 512 || $expires > time() + ($kind === 'portal-session' ? SecretsBackendPortalSessionPolicy::MINUTES_MAX * 60 : 86400)) throw new RuntimeException('Transient state capacity or identity conflict.');
             $this->frame['ephemeral'][$id] = ['kind' => $kind, 'expires' => $expires, 'body' => $body]; $this->dirty = true;
             if ($audit !== null) { $this->frame['telemetry'][] = $this->event($audit, SecretsBackendCodec::uuid(), 'issued'); $this->frame['telemetry'] = array_slice($this->frame['telemetry'], -128); }
         });
@@ -386,7 +396,7 @@ final class SecretsBackendNativeStore implements SecretsBackendStorage
     {
         return $this->locked(function () use ($id, $kind, $consume): array {
             $this->active(); $entry = $this->frame['ephemeral'][$id] ?? null;
-            if (!is_array($entry) || $entry['kind'] !== $kind || $entry['expires'] < time()) throw new RuntimeException('Session or one-use authorization expired.');
+            if (!is_array($entry) || $entry['kind'] !== $kind || $entry['expires'] < time() || ($kind === 'portal-session' && $entry['expires'] === time())) throw new RuntimeException('Session or one-use authorization expired.');
             if ($consume) { unset($this->frame['ephemeral'][$id]); $this->dirty = true; } return $entry['body'];
         });
     }

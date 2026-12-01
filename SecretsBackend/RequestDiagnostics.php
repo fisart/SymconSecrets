@@ -13,7 +13,7 @@ final class SecretsBackendRequestDiagnostics
     }
     public static function operation($value): ?string
     {
-        return is_string($value)&&in_array($value,['nativeProductionCheck','nativeSetupAuthorize','nativeSetupStop','nativeEmergencyGrant','nativeEmergencyAccept','nativeEmergencyImport','nativeEmergencyRemove','nativeEmergencyRevoke','nativeInvite','nativePair','nativeAcceptPair','nativeRevokePeer','save','delete','rename','reveal','nativeGlobalReveal','nativeGlobalResolve','nativeReveal','nativeBackup','nativeRestore','nativeCompact','nativeEnrollment','nativeMachineGrant','nativeMachineRevoke','nativeLegacyAccess','nativeLegacyImport','nativeReferenceEdit','nativeConnectStage','nativeConnectActivate','nativeConnectRevoke','nativeConnectUpgrade','nativeHardwareProfile','nativeRotateKey','nativeResync','nativeProvider','nativeProviderDisable','nativeRefresh','nativeEffectApply','nativeEffectAbandon','nativeSharedSave','nativeSharedDelete','nativeSharedRename','nativeTransferOffer','nativeTransferAccept','nativeFork','configuration','policy','revoke'],true)?$value:null;
+        return is_string($value)&&in_array($value,['nativePortalSessionPolicy','nativeProductionCheck','nativeSetupAuthorize','nativeSetupStop','nativeEmergencyGrant','nativeEmergencyAccept','nativeEmergencyImport','nativeEmergencyRemove','nativeEmergencyRevoke','nativeInvite','nativePair','nativeAcceptPair','nativeRevokePeer','save','delete','rename','reveal','nativeGlobalReveal','nativeGlobalResolve','nativeReveal','nativeBackup','nativeRestore','nativeCompact','nativeEnrollment','nativeMachineGrant','nativeMachineRevoke','nativeLegacyAccess','nativeLegacyImport','nativeReferenceEdit','nativeConnectStage','nativeConnectActivate','nativeConnectRevoke','nativeConnectUpgrade','nativeHardwareProfile','nativeRotateKey','nativeResync','nativeProvider','nativeProviderDisable','nativeRefresh','nativeEffectApply','nativeEffectAbandon','nativeSharedSave','nativeSharedDelete','nativeSharedRename','nativeTransferOffer','nativeTransferAccept','nativeFork','configuration','policy','revoke'],true)?$value:null;
     }
     public static function classify(Throwable $error,string $stage): string
     {
@@ -30,7 +30,7 @@ final class SecretsBackendRequestDiagnostics
             'The secret tree changed. Review again.','The secret tree changed. Refresh and review again.'=>'REVISION_CHANGED',
             'Administrator login is required.'=>'LOGIN_REQUIRED',
             'Administrator session expired.'=>'SESSION_EXPIRED',
-            'Administrator session expired or revoked.','Origin authorization changed.'=>'SESSION_INVALID',
+            'Administrator session expired or revoked.','Session expired or revoked.','Origin authorization changed.'=>'SESSION_INVALID',
             'Session or one-use authorization expired.'=>$stage==='session'?'SESSION_EXPIRED':'APPROVAL_EXPIRED',
             'CSRF verification failed.'=>'CSRF_INVALID',
             'Approval belongs to a different session.','Approval administrator mismatch.','Wrong approval credential.','Invalid WebAuthn client data.','User handle mismatch.','Challenge origin changed.','Native reviewed operation was changed.'=>'APPROVAL_INVALID',

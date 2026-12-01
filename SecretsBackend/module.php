@@ -402,7 +402,7 @@ class SecretsBackend extends IPSModule
             elseif ($action === 'status' && (!is_file($this->paths()['vault'] . '/vault.sqlite') || !$this->ReadPropertyBoolean('Enabled') || $this->GetBuffer('Runtime') === '')) {
                 $result = ['data' => ['ready' => false, 'storageCreated' => is_file($this->paths()['vault'] . '/vault.sqlite'), 'message' => 'Complete storage setup and independent anchor recovery in the backend console.']];
             } else { $requestContext['stage']='storage'; $application=$this->application(); $result = $application->handle($action, $request['data'], $request); }
-            return SecretsBackendCodec::json(['status' => 200, 'data' => $result['data'], 'cookie' => $result['cookie'] ?? '']);
+            return SecretsBackendCodec::json(['status' => 200, 'data' => $result['data'], 'cookie' => $result['cookie'] ?? '', 'portalCookie' => $result['portalCookie'] ?? '']);
         } catch (Throwable $exception) {
             $this->debug('request-rejected');
             if (!$this->ReadAttributeBoolean('GuidedV2Only')) { try {
@@ -429,7 +429,7 @@ class SecretsBackend extends IPSModule
         if (IPS_HasChanges($this->InstanceID)) throw new RuntimeException('Apply or discard pending configuration edits before backup.');
         return SecretsConfigurationBackup::export('{52165EDD-B2C0-40EC-8A59-42A97319B6E2}',
             ['schema' => 'SECB.Config.v1', 'configuration' => $this->configuration()],
-            json_decode(IPS_GetConfiguration($this->InstanceID), true, 128, JSON_THROW_ON_ERROR), []);
+            json_decode(IPS_GetConfiguration($this->InstanceID), true, 128, JSON_THROW_ON_ERROR), [], ['mesh-protected-page-session-policy']);
     }
     private static function parseConfigurationImport(string $JSON): array
     {
@@ -514,7 +514,12 @@ class SecretsBackend extends IPSModule
         $initialized = $native && $this->nativeInitialized();
         $sealed = $this->ReadAttributeBoolean('ProvisioningSealed') || $initialized;
         if (!$native) { try { $sealed = $sealed || $this->bootstrap() !== null; } catch (Throwable $ignored) { $sealed = true; } }
-        $fill = function (array &$items) use (&$fill, $sealed, $native, $initialized): void { foreach ($items as &$element) {
+        $portalSession = null;
+        if ($initialized) {
+            try { $portalSession = SecretsBackendPortalSessionPolicy::metadata($this->nativeStore()->read()['state']); }
+            catch (Throwable $ignored) { }
+        }
+        $fill = function (array &$items) use (&$fill, $sealed, $native, $initialized, $portalSession): void { foreach ($items as &$element) {
             if ($sealed && in_array($element['name'] ?? '', SecretsBackendSecurityConfiguration::FOUNDATION, true)) $element['enabled'] = false;
             if ($native && (preg_match('/(?:BeginStorageSetup|BeginAdminEnrollment|SealInitialSecurityConfiguration)/',$element['onClick']??'') || in_array($element['name']??'',['SetupCredential','EnrollmentCredential'],true))) $element['visible']=false;
             if ($native && (($element['name'] ?? '') === 'Enabled' || preg_match('/^SECB_(?:BeginStorageSetup|SecurityConfigurationDigest|SealInitialSecurityConfiguration|Recover|BeginAdminEnrollment)\(/', $element['onClick'] ?? ''))) $element['enabled'] = false;
@@ -523,6 +528,21 @@ class SecretsBackend extends IPSModule
             if (($element['name'] ?? '') === 'BackendWizardURL') {
                 $id = $this->ReadPropertyInteger('FrontendInstanceID');
                 if ($id > 0 && IPS_InstanceExists($id) && strtoupper(IPS_GetInstance($id)['ModuleInfo']['ModuleID'] ?? '') === self::FRONTEND) { try { $element['value'] = SecretsFrontendConfiguration::origin(IPS_GetProperty($id, 'AdminOrigin')) . '/hook/secrets_frontend_' . $id; } catch (Throwable $ignored) {} }
+            }
+            if (($element['name'] ?? '') === 'PortalSessionSummary' && $portalSession !== null) {
+                $element['visible'] = true;
+                $element['caption'] = 'Protected-page passkey session: ' . $portalSession['minutes'] . ' minutes. '
+                    . ($portalSession['editable'] ? 'Review changes in Backup & settings.' : 'Managed on the mesh coordinator.');
+            }
+            if (($element['name'] ?? '') === 'PortalSessionSettingsURL' && $portalSession !== null) {
+                $id = $this->ReadPropertyInteger('FrontendInstanceID');
+                if ($id > 0 && IPS_InstanceExists($id) && strtoupper(IPS_GetInstance($id)['ModuleInfo']['ModuleID'] ?? '') === self::FRONTEND) {
+                    try {
+                        $element['value'] = SecretsFrontendConfiguration::origin(IPS_GetProperty($id, 'AdminOrigin'))
+                            . '/hook/secrets_frontend_' . $id . '#portal-session';
+                        $element['visible'] = true;
+                    } catch (Throwable $ignored) { }
+                }
             }
             if (isset($element['items'])) $fill($element['items']);
         } }; $fill($form['elements']); $fill($form['actions']);

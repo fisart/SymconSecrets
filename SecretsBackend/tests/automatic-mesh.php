@@ -70,6 +70,28 @@ try{
  foreach($stores as$i=>$s){$v=$s->read()['state'];secExpect(!str_contains(json_encode($workers[$i]->status($v)),$v['native']['automaticSetup']['master']),'Master capability leaked into public status.');secExpect(count(array_filter($v['pairing']['peers'],static fn($p)=>$p['active']))===3,'Full mesh did not form on server '.$i);secExpect(count(SecretsBackendEmergency::clients($v))===3,'Emergency clients missing on server '.$i);secExpect(($v['native']['setupPeerBackupOrigin']??null)==='https://'.str_repeat(dechex($i+1),32).'.ipmagic.de','Local core Magic discovery failed.');}
  foreach($stores as$i=>$s){$a=$s->read()['state']['native']['automaticSetup'];secExpect($a['completedAt']!==null,'Setup did not complete without browser device steps on server '.$i);secExpect(!$a['requested'],'Setup did not stop its own work after all servers completed.');}
  foreach($stores as$s){$v=$s->read()['state'];secExpect(!isset($v['policy']['backupOrigin']),'Mesh setup changed browser backup-login policy.');}
+ $operation(0,['kind'=>'nativePortalSessionPolicy','minutes'=>4320]);
+ $coordinatorId=$peers[0]->descriptor()['vaultId'];
+ $publication=SecretsBackendPortalSessionPolicy::publication($stores[0]->read()['state']);
+ for($i=1;$i<4;$i++){
+  secReject(fn()=>$operation($i,['kind'=>'nativePortalSessionPolicy','minutes'=>5]),'Follower changed the mesh session duration.');
+  $mesh=new SecretsBackendMeshStatus($stores[$i],$peers[$i],$clock);
+  for($turn=0;$turn<14;$turn++){
+   $now+=125;
+   $mesh->tick();
+   if(SecretsBackendPortalSessionPolicy::minutes($stores[$i]->read()['state'])===4320)break;
+  }
+  $state=$stores[$i]->read()['state'];
+  secExpect(SecretsBackendPortalSessionPolicy::minutes($state)===4320,'Signed policy did not reach mesh follower '.$i);
+  secExpect(SecretsBackendPortalSessionPolicy::metadata($state)['received'],'Follower did not recognize the verified policy.');
+  $coordinator=$state['pairing']['peers'][$coordinatorId];
+  $old=array_replace($publication,['revision'=>0,'minutes'=>5]);
+  secExpect(SecretsBackendPortalSessionPolicy::receive($state,$coordinator,$old)===$state,'Older coordinator policy overwrote current policy.');
+  foreach($state['pairing']['peers']as$peer)if($peer['id']!==$coordinatorId){$unrelated=$peer;break;}
+  secExpect(SecretsBackendPortalSessionPolicy::receive($state,$unrelated,array_replace($publication,['revision'=>2,'minutes'=>5]))===$state,
+   'A non-coordinator sent a new mesh policy.');
+ }
+ echo "PASS mesh protected-page duration: one coordinator, signed propagation to three peers, stale and foreign policy rejected\n";
  require __DIR__.'/setup-completion-regression.php';
  // An unavailable peer produces both route attempts and an unconfirmed outcome.
  // Restart from the live failure state: coordinator still running, some peers stopped.

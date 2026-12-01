@@ -7,6 +7,7 @@ require_once __DIR__.'/MonitoringFreshness.php';
 final class SecretsBackendMeshStatus
 {
     public const FORMAT='SECB.MeshStatus.1';
+    public const PORTAL_POLICY='SECB.MeshStatus.PortalPolicy.1';
     public const REFERENCES='SECB.MeshStatus.References.1';
     public const MAILBOX='SECB.MeshStatus.Mailbox.1';
     public const DETAILS='SECB.MeshStatus.Details.1';
@@ -51,12 +52,19 @@ final class SecretsBackendMeshStatus
         if($chosen===null)return ['status'=>'MESH_IDLE'];[$p,$url]=$chosen;$previous=$this->record($p,$url);$r=['at'=>$now,'state'=>'unknown','problem'=>null,'httpStatus'=>0,'certificateReason'=>'unknown','failedChecks'=>0,'lastSuccessAt'=>$previous['lastSuccessAt']??null];$report=null;
         try{
             $target=$p;$target['routes']['endpoints']=[$url];
-            $formats=isset($previous['protocol'],$previous['protocolAt'])&&$now-$previous['protocolAt']<300?array_slice([self::REFERENCES,self::MAILBOX,self::DETAILS,self::FORMAT],array_search($previous['protocol'],[self::REFERENCES,self::MAILBOX,self::DETAILS,self::FORMAT],true)):[self::REFERENCES,self::MAILBOX,self::DETAILS,self::FORMAT];
+            $formats = [self::REFERENCES,self::MAILBOX,self::DETAILS,self::FORMAT];
+            if ($p['id'] === SecretsBackendPortalSessionPolicy::coordinator($s)) array_unshift($formats, self::PORTAL_POLICY);
+            $previousFormat = array_search($previous['protocol'] ?? null, $formats, true);
+            if ($previousFormat !== false && $now - $previous['protocolAt'] < 300) $formats = array_slice($formats, $previousFormat);
             foreach($formats as$format){try{$reply=$this->peer->exchange($target,'MESH_STATUS',['format'=>$format],SecretsBackendCodec::uuid());break;}catch(SecretsBackendNativePeerDeliveryFailure $e){if($format===self::FORMAT||$e->problem!=='http'||$e->httpStatus!==403)throw $e;}}
-            SecretsBackendNativePeer::exact($reply,['requestId','requestKind','requestDigest','status','report']);
+            $fields = ['requestId','requestKind','requestDigest','status','report'];
+            if ($format === self::PORTAL_POLICY) $fields[] = 'portalPolicy';
+            SecretsBackendNativePeer::exact($reply, $fields);
             if($reply['status']!=='MESH_STATUS')throw new RuntimeException('Unexpected mesh reply.');
-            self::validate($reply['report'],$p['id']);$report=$reply['report'];
-            if ($format===self::REFERENCES && !$report['truncated']) {
+            self::validate($reply['report'],$p['id']);
+            if ($format === self::PORTAL_POLICY && $reply['portalPolicy'] !== null) $this->applyPortalPolicy($p, $reply['portalPolicy']);
+            $report = $reply['report'];
+            if (in_array($format, [self::REFERENCES, self::PORTAL_POLICY], true) && !$report['truncated']) {
                 $r['referenceMembers'] = array_column($report['links'],'paired','id');
             }
             $r['protocol']=$format;$r['protocolAt']=($previous['protocol']??null)===$format?($previous['protocolAt']??$now):$now;$r['state']='ok';$r['lastSuccessAt']=$now;
@@ -74,6 +82,16 @@ final class SecretsBackendMeshStatus
         $r['cadence']=SecretsBackendMonitoringFreshness::observe($previous['cadence']??[],$now,$r['state']==='ok');
         $this->save($p,$url,$r);return ['status'=>'MESH_CHECKED','peerId'=>$p['id']];
     }
+    private function applyPortalPolicy(array $peer, array $record): void
+    {
+        $this->store->withActiveSnapshot(function (array $current) use ($peer, $record): void {
+            $next = SecretsBackendPortalSessionPolicy::receive($current['state'], $peer, $record);
+            if ($next === $current['state']) return;
+            $this->store->change($current['head'], SecretsBackendCodec::uuid(), SecretsBackendNativePeer::digest($record),
+                static fn(array $state): array => $next, ['action'=>'portal-policy-sync','actor'=>$peer['id'],'target'=>'protected-page-duration']);
+        });
+    }
+
     private static function indicator(array $v,bool $none=false,bool $diagnostic=false):void {
         SecretsBackendNativePeer::exact($v,array_merge(['state','age'],$diagnostic?array_values(array_intersect(array_keys($v),['problem','httpStatus','certificateReason','failedChecks','lastSuccessAge'])):[]));
         if($diagnostic){if(isset($v['problem'])&&!in_array($v['problem'],SecretsBackendNativePeerDeliveryFailure::PROBLEMS,true))throw new RuntimeException('Invalid route problem.');if(isset($v['certificateReason'])&&!in_array($v['certificateReason'],SecretsBackendNativePeerDeliveryFailure::CERTIFICATE_REASONS,true))throw new RuntimeException('Invalid TLS reason.');foreach(['httpStatus'=>599,'failedChecks'=>100,'lastSuccessAge'=>86400]as$k=>$max)if(isset($v[$k])&&(!is_int($v[$k])||$v[$k]<0||$v[$k]>$max))throw new RuntimeException('Invalid diagnostic count.');}
@@ -118,7 +136,7 @@ final class SecretsBackendMeshStatus
             foreach ($peer['routes']['endpoints'] ?? [$peer['descriptor']['endpoint']] as $url) {
                 $record = $this->record($peer,$url);
                 $age = self::age($this->now(), $record['lastSuccessAt'] ?? null);
-                if (($record['protocol'] ?? '') === self::REFERENCES && $age !== null && $age <= 1800
+                if (in_array($record['protocol'] ?? null, [self::REFERENCES, self::PORTAL_POLICY], true) && $age !== null && $age <= 1800
                     && isset($record['referenceMembers'])) {
                     $members = $record['referenceMembers'];
                     break;

@@ -256,8 +256,15 @@ final class SecretsBackendNativePeer
         if($m['kind']==='OWNER_OFFER'&&isset($current['state']['native']['sharedGlobal']))throw new RuntimeException('Shared Global does not accept single-owner offers.');
         if($m['kind']==='OWNER_OFFER')return $this->receiveOwnerOffer($m,$payload,$peer,$current,$digest);
         if($m['kind']==='MESH_STATUS'){
-            self::exact($payload,['format']);if(!in_array($payload['format'],[SecretsBackendMeshStatus::FORMAT,SecretsBackendMeshStatus::DETAILS,SecretsBackendMeshStatus::MAILBOX,SecretsBackendMeshStatus::REFERENCES],true)||!self::shared($peer)||$peer['state']!=='ACTIVE')throw new RuntimeException('Wrong mesh status scope.');
-            return $this->reply($m,$peer['descriptor'],$digest,['status'=>'MESH_STATUS','report'=>$this->meshReport($current['state'],$payload['format']!==SecretsBackendMeshStatus::FORMAT,in_array($payload['format'],[SecretsBackendMeshStatus::MAILBOX,SecretsBackendMeshStatus::REFERENCES],true))]);
+            self::exact($payload,['format']);
+            $format = $payload['format'];
+            $protocol = SecretsBackendMeshStatus::class;
+            if (!in_array($format, [$protocol::FORMAT,$protocol::DETAILS,$protocol::MAILBOX,$protocol::REFERENCES,$protocol::PORTAL_POLICY], true)
+                || !self::shared($peer) || $peer['state'] !== 'ACTIVE') throw new RuntimeException('Wrong mesh status scope.');
+            $reply = ['status'=>'MESH_STATUS', 'report'=>$this->meshReport($current['state'], $format !== $protocol::FORMAT,
+                in_array($format, [$protocol::MAILBOX,$protocol::REFERENCES,$protocol::PORTAL_POLICY], true))];
+            if ($format === $protocol::PORTAL_POLICY) $reply['portalPolicy'] = SecretsBackendPortalSessionPolicy::publication($current['state']);
+            return $this->reply($m, $peer['descriptor'], $digest, $reply);
         }
         if($m['kind']==='HEALTH'){
             self::exact($payload,['format']);if($payload['format']!==SecretsBackendNativeHealth::FORMAT||!self::shared($peer))throw new RuntimeException('Wrong health protocol or sharing scope.');

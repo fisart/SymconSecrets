@@ -92,6 +92,14 @@ final class SecretsFrontendHttp
                     if (!is_string($result['cookie']) || !preg_match('/^__Host-(?:SECB_[1-9][0-9]*|SECFB_[a-f0-9]{32}_[a-f0-9]{16})=(?:[A-Za-z0-9_-]{43})?; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=(?:0|900|3600)$/D', $result['cookie'])) throw new RuntimeException('Invalid backend cookie.');
                     $apiHeaders['Set-Cookie'] = $result['cookie'];
                 }
+                if (($result['portalCookie'] ?? '') !== '') {
+                    $cookie = $result['portalCookie'];
+                    if (!is_string($cookie) || !preg_match('/^__Host-SECBP_[1-9][0-9]*=([A-Za-z0-9_-]{43})?; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=(0|[1-9][0-9]{2,5})$/D', $cookie, $parts)
+                        || ($parts[1] === '' ? $parts[2] !== '0' : ((int)$parts[2] < 300 || (int)$parts[2] > 259200 || (int)$parts[2] % 60 !== 0))) {
+                        throw new RuntimeException('Invalid protected-page cookie.');
+                    }
+                    $apiHeaders['Set-Cookie'] = isset($apiHeaders['Set-Cookie']) ? [$apiHeaders['Set-Cookie'], $cookie] : $cookie;
+                }
                 return ['status' => $result['status'], 'headers' => $apiHeaders, 'body' => SecretsFrontendConfiguration::encode($result['data'])];
             } catch (Throwable $exception) { return $reply(503, 'Backend request could not be completed. Check the backend status.'); }
         }

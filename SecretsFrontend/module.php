@@ -259,7 +259,14 @@ class SecretsFrontend extends IPSModule
             $reply = SecretsFrontendHttp::response($settings, $this->InstanceID, $_SERVER, $this->path(), $portal, $this->documentationPath(), $input, function (array $request): array {
                 return $this->gateway($request);
             }, ['vaultInitialized'=>($native['initialized']??false)===true,'setupMode'=>$recoveryUI?'recovery':'initial','guidedV2Only' => $this->ReadAttributeBoolean('GuidedV2Only'), 'backupOrigin'=>$backup,'connectDiscovery'=>$connect,'transportDiagnostic'=>['instance'=>$caller,'module'=>$callerModule]]);
-            http_response_code($reply['status']); foreach ($reply['headers'] as $name => $value) header($name . ': ' . $value); echo $reply['body'];
+            http_response_code($reply['status']); foreach ($reply['headers'] as $name => $value) {
+                if (is_array($value)) {
+                    foreach ($value as $line) header($name . ': ' . $line, false);
+                } else {
+                    header($name . ': ' . $value);
+                }
+            }
+            echo $reply['body'];
         } catch (Throwable $exception) { http_response_code(503); header('Cache-Control: no-store'); echo 'Frontend configuration is unavailable.'; $this->debug('request-refused'); }
     }
     public function ExportConfiguration(): string

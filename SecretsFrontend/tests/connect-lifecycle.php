@@ -58,7 +58,7 @@ try{
  $options=$invoke('authOptions')['data'];$ids=array_column($options['options']['allowCredentials'],'id');secExpect($ids===[$backupKey['id']],'Backup login offered primary credentials.');
  secReject(static fn()=>$invoke('authVerify',['challengeId'=>$options['challengeId'],'credential'=>secAssertion($key,$options['options']['challenge'],10,$origin)]),'Primary credential logged in at backup.');
  $options=$invoke('authOptions')['data'];$logged=$invoke('authVerify',['challengeId'=>$options['challengeId'],'credential'=>secAssertion($backupKey,$options['options']['challenge'],2,$origin)]);
- $request['cookie']=explode(';',$logged['cookie'])[0];$request['csrf']=$logged['data']['csrf'];$backupSession=$request;$backupCounter=2;
+ $request['cookie']=explode(';',$logged['cookie'])[0];if($logged['portalCookie']!=='')$request['cookie'].='; '.explode(';',$logged['portalCookie'])[0];$request['csrf']=$logged['data']['csrf'];$backupSession=$request;$backupCounter=2;
  secExpect($logged['data']['portalAuthenticated']===($GLOBALS['fullConnectTest']??false),'Limited Magic login gained protected-page authority.');
  if(!($GLOBALS['fullConnectTest']??false))secReject(static fn()=>$invoke('portalAuthOptions'),'Limited Magic credential entered the protected-page login flow.');
  secExpect($invoke('session')['data']['native']['backupOrigin']['status']==='active','Backup session unavailable.');
@@ -72,9 +72,9 @@ try{
   require __DIR__.'/full-connect-operations.php';$backupSession=$request;
  }
  $back->ApplyChanges();secExpect($back->Recover(),'Native restart recovery failed.');secReject(static fn()=>$invoke('session'),'Restart kept the backup session.');
- $options=$invoke('authOptions')['data'];$logged=$invoke('authVerify',['challengeId'=>$options['challengeId'],'credential'=>secAssertion($backupKey,$options['options']['challenge'],($GLOBALS['fullConnectTest']??false)?++$backupCounter:3,$origin)]);$request['cookie']=explode(';',$logged['cookie'])[0];$request['csrf']=$logged['data']['csrf'];$backupSession=$request;
+ $options=$invoke('authOptions')['data'];$logged=$invoke('authVerify',['challengeId'=>$options['challengeId'],'credential'=>secAssertion($backupKey,$options['options']['challenge'],($GLOBALS['fullConnectTest']??false)?++$backupCounter:3,$origin)]);$request['cookie']=explode(';',$logged['cookie'])[0];if($logged['portalCookie']!=='')$request['cookie'].='; '.explode(';',$logged['portalCookie'])[0];$request['csrf']=$logged['data']['csrf'];$backupSession=$request;
  $revealed=$invoke('sessionReveal',['operation'=>['kind'=>'reveal','scope'=>'local','path'=>['Connect-test'],'revision'=>$invoke('session')['data']['revision']]])['data'];secExpect(str_contains(json_encode($revealed),'CONNECT-TEST-VALUE'),'Restart lost access to existing values.');secExpect(file_get_contents($root.'/data/native.json')===$identityBefore,'Connect setup changed the pinned vault identity.');
- $request=$primary;$options=$invoke('authOptions')['data'];$logged=$invoke('authVerify',['challengeId'=>$options['challengeId'],'credential'=>secAssertion($key,$options['options']['challenge'],++$counter)]);$request['cookie']=explode(';',$logged['cookie'])[0];$request['csrf']=$logged['data']['csrf'];$primary=$request;$request=$backupSession;
+ $request=$primary;$options=$invoke('authOptions')['data'];$logged=$invoke('authVerify',['challengeId'=>$options['challengeId'],'credential'=>secAssertion($key,$options['options']['challenge'],++$counter)]);$request['cookie']=explode(';',$logged['cookie'])[0];if($logged['portalCookie']!=='')$request['cookie'].='; '.explode(';',$logged['portalCookie'])[0];$request['csrf']=$logged['data']['csrf'];$primary=$request;$request=$backupSession;
 
  if(!($GLOBALS['fullConnectTest']??false))secReject(static fn()=>$invoke('prepare',['operation'=>['kind'=>'nativeConnectRevoke','origin'=>$origin,'generation'=>$generation]]),'Limited backup session changed administrator routes.');
  $request['cookie']=$primary['cookie'];$request['csrf']=$primary['csrf'];secReject(static fn()=>$invoke('session'),'Primary cookie was accepted on backup.');$request=$backupSession;

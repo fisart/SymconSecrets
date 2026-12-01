@@ -20,12 +20,12 @@ final class SecretsConfigurationBackup
     {
         return hash('sha256', self::canonical(['properties' => $properties, 'attributes' => $attributes]));
     }
-    public static function export(string $module, array $payload, array $properties, array $attributes): string
+    public static function export(string $module, array $payload, array $properties, array $attributes, array $vaultPolicies = []): string
     {
         return self::canonical(['schema' => self::SCHEMA, 'moduleID' => $module, 'format' => $payload['schema'],
             'payload' => $payload, 'sourceHash' => self::sourceHash($properties, $attributes), 'attributeNames' => array_keys($attributes),
             'restoreMode' => 'manual-native-import',
-            'exclusions' => ['vault-contents', 'private-key-material', 'administrator-credentials', 'sessions', 'runtime-state', 'automatic-setup-authorizations-and-capabilities'],
+            'exclusions' => array_merge(['vault-contents', 'private-key-material', 'administrator-credentials', 'sessions', 'runtime-state', 'automatic-setup-authorizations-and-capabilities'], $vaultPolicies),
             'notes' => ['Configuration only; vault recovery uses the separate encrypted vault backup.', 'Native import leaves Enabled false and preserves existing provisioning protections.']]);
     }
     public static function validation(array $payload, callable $validate): string

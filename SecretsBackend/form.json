@@ -11,6 +11,19 @@
       "enabled": false
     },
     {
+      "type": "Label",
+      "name": "PortalSessionSummary",
+      "caption": "Protected-page session duration",
+      "visible": false
+    },
+    {
+      "type": "ValidationTextBox",
+      "name": "PortalSessionSettingsURL",
+      "caption": "Protected-page session settings",
+      "enabled": false,
+      "visible": false
+    },
+    {
       "type": "ExpansionPanel",
       "caption": "Advanced: earlier V1 settings / independent recovery",
       "items": [

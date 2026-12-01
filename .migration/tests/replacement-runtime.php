@@ -37,7 +37,7 @@ $request=['origin'=>'https://secrets.example.test','cookie'=>'','csrf'=>'','remo
 $invoke=static function(string $action,array $data=[])use($gateway,$front,&$request):array{$r=$gateway->invoke($front,['action'=>$action,'data'=>$data]+$request);if($r['status']!==200)throw new RuntimeException($action.': '.json_encode($r));return $r;};
 try{
     $key=secKey();$choice=['backend'=>5101,'portal'=>0,'documentation'=>0,'theme'=>'system','vaultDirectory'=>$root.'/data','keyDirectory'=>$root.'/keys','addPortalLink'=>false,'debugEnabled'=>false,'privateACLConfirmed'=>true,'persistenceConfirmed'=>true];
-    $login=secBootstrapInitialize($front,$request,$key,$choice);$request['cookie']=explode(';',$login['cookie'])[0];$request['csrf']=$login['data']['csrf'];$counter=1;
+    $login=secBootstrapInitialize($front,$request,$key,$choice);$request['cookie']=explode(';',$login['cookie'])[0].'; '.explode(';',$login['portalCookie'])[0];$request['csrf']=$login['data']['csrf'];$counter=1;
     $approve=static function(array $op)use($invoke,$key,&$counter):array{$p=json_decode(json_encode($invoke('prepare',['operation'=>$op])['data']),true);return $invoke('approve',['challengeId'=>$p['challengeId'],'credential'=>secAssertion($key,$p['options']['challenge'],++$counter)])['data'];};
     $approve(['kind'=>'save','scope'=>'global','path'=>['Hikvision'],'revision'=>$invoke('session')['data']['revision'],'mode'=>'create','json'=>'{"User":"native-user","PW":"NATIVE-ONLY-CANARY"}']);
     $approve(['kind'=>'save','scope'=>'local','path'=>['Private'],'revision'=>$invoke('session')['data']['revision'],'mode'=>'create','json'=>'{"token":"NATIVE-LOCAL-CANARY"}']);

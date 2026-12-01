@@ -5,6 +5,7 @@ require_once __DIR__.'/SecretReferences.php';
 require_once __DIR__ . '/ConnectEnrollment.php';
 require_once __DIR__ . '/Tree.php';
 require_once __DIR__ . '/HardwareTrust.php';
+require_once __DIR__ . '/PortalSessionPolicy.php';
 require_once __DIR__ . '/SecurityConfiguration.php';
 require_once __DIR__ . '/../SecretsManager/libs/PortalSecurity.php';
 require_once __DIR__ . '/../SecretsManager/libs/WebAuthn/src/WebAuthn.php';
@@ -35,33 +36,130 @@ final class SecretsBackendApplication
         if (array_diff(array_keys($data), $fields) || array_diff($fields, array_keys($data))) throw new InvalidArgumentException('Unexpected request fields.');
     }
     private function cookieName(): string { return '__Host-SECB_' . $this->settings['backend']; }
+    private function portalCookieName(): string { return '__Host-SECBP_' . $this->settings['backend']; }
+
+    private function cookieHash(array $request, string $name): ?string
+    {
+        preg_match_all('/(?:^|;\s*)' . preg_quote($name, '/') . '=([A-Za-z0-9_-]{43})(?=;|$)/', $request['cookie'] ?? '', $matches);
+        return count($matches[1]) === 1 ? hash('sha256', $matches[1][0]) : null;
+    }
+
+    private function sessionCredential(array $session, array $state): array
+    {
+        $credential = $state['identity']['credentials'][$session['credential']] ?? null;
+        if (!is_array($credential) || !$credential['active'] || $session['revocation'] !== $state['identity']['revocation']
+            || $session['administrator'] !== $credential['administrator'] || $session['origin'] !== $this->settings['origin']) {
+            throw new RuntimeException('Session expired or revoked.');
+        }
+        $this->routeCredential($state, $credential);
+        if (($session['originGeneration'] ?? '') !== $this->originGeneration($state)) throw new RuntimeException('Origin authorization changed.');
+        return $credential;
+    }
+
     private function session(array $request, array $current): array
     {
-        $cookies = []; preg_match_all('/(?:^|;\s*)' . preg_quote($this->cookieName(), '/') . '=([A-Za-z0-9_-]{43})(?=;|$)/', $request['cookie'] ?? '', $matches);
-        if (count($matches[1]) !== 1) throw new RuntimeException('Administrator login is required.');
-        $hash = hash('sha256', $matches[1][0]); $session = $this->store->get($hash, 'session');
-        $credential = $current['state']['identity']['credentials'][$session['credential']] ?? null;
-        if (!is_array($credential) || !$credential['active'] || $session['revocation'] !== $current['state']['identity']['revocation']
-            || $session['administrator'] !== $credential['administrator']
-            || $session['origin'] !== $this->settings['origin'] || $session['created'] + 3600 < time() || $session['last'] + min(900, max(60, (int)($session['idleLimit'] ?? 900))) < time()) throw new RuntimeException('Administrator session expired or revoked.');
-        $this->routeCredential($current['state'], $credential);
-        if (($session['originGeneration'] ?? '') !== $this->originGeneration($current['state'])) throw new RuntimeException('Origin authorization changed.');
-        $session['hash'] = $hash; return $session;
+        $hash = $this->cookieHash($request, $this->cookieName());
+        if ($hash === null) throw new RuntimeException('Administrator login is required.');
+        $session = $this->store->get($hash, 'session');
+        $this->sessionCredential($session, $current['state']);
+        if ($session['created'] + 3600 < time() || $session['last'] + min(900, max(60, (int)($session['idleLimit'] ?? 900))) < time()) {
+            throw new RuntimeException('Administrator session expired or revoked.');
+        }
+        return $session + ['hash'=>$hash];
     }
+
+    private function portalAllowed(array $state, array $credential): bool
+    {
+        return $this->settings['origin'] === $this->primaryOrigin() || SecretsBackendBackupOriginPolicy::credentialFull($state, $credential);
+    }
+
+    private function portalSession(array $request, array $current): array
+    {
+        $state = $current['state'];
+        $hash = $this->cookieHash($request, $this->portalCookieName());
+        if ($this->store instanceof SecretsBackendNativeStore && $hash !== null) {
+            $session = $this->store->get($hash, 'portal-session') + ['hash'=>$hash];
+        } else {
+            // Existing editor sessions can finish at their original, shorter lifetime.
+            $session = $this->session($request, $current);
+            if (!empty($session['portalScoped'])) throw new RuntimeException('Protected-page sign-in is required.');
+        }
+        $credential = $this->sessionCredential($session, $state);
+        if (!$this->portalAllowed($state, $credential)
+            || $session['created'] + SecretsBackendPortalSessionPolicy::minutes($state) * 60 <= time()) {
+            throw new RuntimeException('Protected-page session expired or unavailable.');
+        }
+        return $session;
+    }
+
     /** Read-only authentication predicate for approved legacy protected pages. */
     public function portalAuthenticated(array $request): bool
     {
         try {
-            $current=$this->store->read();$session=$this->session($request,$current);
-            $credential=$current['state']['identity']['credentials'][$session['credential']];
-            if($this->settings['origin']!==$this->primaryOrigin()&&!SecretsBackendBackupOriginPolicy::credentialFull($current['state'],$credential))return false;
-            $this->store->authorize('legacy-portal',hash('sha256',$session['hash']),$current,function(array $checked)use($request):void{$this->session($request,$checked);});
+            if (($request['origin'] ?? null) !== $this->settings['origin']) return false;
+            $current = $this->store->read();
+            $session = $this->portalSession($request, $current);
+            $this->store->authorize('legacy-portal',hash('sha256',$session['hash']),$current,
+                function (array $checked) use ($request): void { $this->portalSession($request, $checked); });
             return true;
-        } catch(Throwable $error) { return false; }
+        } catch (Throwable $error) { return false; }
+    }
+
+    private static function sessionCookie(string $name, string $value, int $seconds): string
+    {
+        return $name.'='.$value.'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='.$seconds;
+    }
+
+    private function issueSessions(array $current, string $id, bool $portalOnly, array $request = []): array
+    {
+        $state = $current['state'];
+        $entry = $state['identity']['credentials'][$id];
+        $native = $this->store instanceof SecretsBackendNativeStore;
+        $portalAllowed = $this->portalAllowed($state, $entry);
+        if ($portalOnly && !$portalAllowed) throw new RuntimeException('Full protected-page access is required.');
+        $now = time();
+        $session = ['credential'=>$id, 'administrator'=>$entry['administrator'], 'revocation'=>$state['identity']['revocation'],
+            'origin'=>$this->settings['origin'], 'originGeneration'=>$this->originGeneration($state), 'created'=>$now];
+        $result = ['data'=>['authenticated'=>true, 'portalAuthenticated'=>$portalAllowed]];
+        if (!$portalOnly) {
+            $raw = SecretsBackendCodec::b64(random_bytes(32));
+            $session['csrf'] = SecretsBackendCodec::b64(random_bytes(32));
+            $this->store->put(hash('sha256',$raw),'session',$session + ['last'=>$now, 'portalScoped'=>$native],$now+3600);
+            $result['data']['csrf'] = $session['csrf'];
+            $result['cookie'] = self::sessionCookie($this->cookieName(), $raw, 3600);
+        }
+        if ($native && $portalAllowed) {
+            $raw = SecretsBackendCodec::b64(random_bytes(32));
+            $seconds = SecretsBackendPortalSessionPolicy::minutes($state) * 60;
+            $this->store->put(hash('sha256',$raw),'portal-session', [
+                'logoutCsrf'=>SecretsBackendCodec::b64(random_bytes(32)),
+            ] + array_diff_key($session, ['csrf'=>true]), $now+$seconds);
+            $old = $this->cookieHash($request, $this->portalCookieName());
+            if ($old !== null) $this->store->delete($old);
+            $result['portalCookie'] = self::sessionCookie($this->portalCookieName(), $raw, $seconds);
+        }
+        return $result;
+    }
+
+    private function logout(array $request, array $current): array
+    {
+        try {
+            $this->requireCsrf($request, $this->session($request, $current));
+        } catch (RuntimeException $expired) {
+            if (!($this->store instanceof SecretsBackendNativeStore)) throw $expired;
+            $portal = $this->portalSession($request, $current);
+            $this->requireCsrf($request, ['csrf'=>$portal['logoutCsrf'] ?? null]);
+        }
+        $admin = $this->cookieHash($request, $this->cookieName());
+        $portal = $this->cookieHash($request, $this->portalCookieName());
+        if ($admin !== null) $this->store->delete($admin);
+        if ($portal !== null) $this->store->delete($portal);
+        return ['data'=>['loggedOut'=>true], 'cookie'=>self::sessionCookie($this->cookieName(), '', 0),
+            'portalCookie'=>self::sessionCookie($this->portalCookieName(), '', 0)];
     }
     private function requireCsrf(array $request, array $session): void
     {
-        if (!is_string($request['csrf'] ?? null) || !hash_equals($session['csrf'], $request['csrf'])) throw new RuntimeException('CSRF verification failed.');
+        if (!is_string($request['csrf'] ?? null) || !is_string($session['csrf'] ?? null) || !hash_equals($session['csrf'], $request['csrf'])) throw new RuntimeException('CSRF verification failed.');
     }
     private function credential(array $credential, array $challenge, array $assertion,bool $login=false): int
     {
@@ -114,9 +212,13 @@ final class SecretsBackendApplication
             $key=$checked['state']['identity']['credentials'][$id]??null;
             if(!$key||!$key['active']||$key['administrator']!==$entry['administrator'])throw new RuntimeException('Administrator changed before login.');
         },$this->audit('login',$id,'genesis-session'));
-        $raw=SecretsBackendCodec::b64(random_bytes(32));$csrf=SecretsBackendCodec::b64(random_bytes(32));
-        $this->store->put(hash('sha256',$raw),'session',['credential'=>$id,'administrator'=>$entry['administrator'],'revocation'=>$current['state']['identity']['revocation'],'csrf'=>$csrf,'origin'=>$this->settings['origin'],'created'=>time(),'last'=>time()],time()+3600);
-        return ['data'=>['authenticated'=>true,'csrf'=>$csrf],'cookie'=>$this->cookieName().'='.$raw.'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600'];
+        if ($this->store instanceof SecretsBackendNativeStore) {
+            return $this->store->withActiveSnapshot(function (array $checked) use ($current, $id): array {
+                if (!SecretsBackendCodec::same($checked['head'], $current['head'])) throw new RuntimeException('Bootstrap state changed before session issuance.');
+                return $this->issueSessions($checked, $id, false);
+            });
+        }
+        return $this->issueSessions($current, $id, false);
     }
     private function enrollmentAuthority(array $token,array $current): void
     {
@@ -225,21 +327,28 @@ final class SecretsBackendApplication
         if ($current['state']['policy']['origin'] !== $this->primaryOrigin() || $current['state']['policy']['frontend'] !== (string)$this->settings['frontend']) throw new RuntimeException('Protected origin or frontend binding differs; use independent recovery.');
         $this->checkRoute($current['state'], $action);
         if (in_array($action, ['connectOptions','connectSubmit','connectProof','connectStatus'], true)) return ['data'=>$this->connectEnrollment($action, $data, $current)];
-        if ($action === 'status') { self::exact($data, []); return ['data' => ['ready' => true, 'enrollmentNeeded' => count($current['state']['identity']['credentials']) === 0]]; }
+        if ($action === 'status') {
+            self::exact($data, []);
+            $status = ['ready'=>true, 'enrollmentNeeded'=>count($current['state']['identity']['credentials']) === 0];
+            if ($this->store instanceof SecretsBackendNativeStore && $this->cookieHash($request, $this->portalCookieName()) !== null) {
+                try { $status['portalLogoutToken'] = $this->portalSession($request, $current)['logoutCsrf']; }
+                catch (RuntimeException $expired) { }
+            }
+            return ['data'=>$status];
+        }
         if ($this->store instanceof SecretsBackendNativeStore && in_array($action,['enrollmentOptions','enrollmentVerify'],true)) throw new RuntimeException('Code-based enrollment is closed.');
         if ($action === 'enrollmentOptions') return ['data' => $this->enrollmentOptions($data)];
         if ($action === 'enrollmentVerify') return ['data' => $this->enrollmentVerify($data)];
         if ($action === 'portalAuthOptions') {
             self::exact($data, []);
-            // Reuse only a currently valid, origin-bound full session. This
-            // predicate neither extends its lifetime nor builds a vault view.
+            // Reuse an origin-bound session without extending its lifetime or loading the vault view.
             if ($this->portalAuthenticated($request)) return ['data'=>['authenticated'=>true]];
             $eligible = array_filter($current['state']['identity']['credentials'], fn(array $entry): bool => $this->settings['origin'] === $this->primaryOrigin() || SecretsBackendBackupOriginPolicy::credentialFull($current['state'], $entry));
             if (!$eligible) throw new RuntimeException('No full-access passkey is approved at this address.');
             // New login challenges share the existing limit; ordinary session
             // reuse does not consume the passkey ceremony allowance.
             $this->store->rate(hash('sha256', ($request['remote'] ?? '') . ':authOptions'), 10);
-            return ['data'=>$this->challenge($current, $eligible, false, 'login', [])];
+            return ['data'=>$this->challenge($current, $eligible, false, 'login', ['portalOnly'=>$this->store instanceof SecretsBackendNativeStore])];
         }
         if ($action === 'authOptions') { self::exact($data, []); return ['data' => $this->challenge($current, $current['state']['identity']['credentials'], false, 'login', [])]; }
         if ($action === 'authVerify') {
@@ -256,10 +365,20 @@ final class SecretsBackendApplication
                 if (($checked['state']['identity']['credentials'][$id]['active'] ?? false) !== true
                     || $checked['state']['identity']['credentials'][$id]['administrator'] !== $entry['administrator']) throw new RuntimeException('Login credential was revoked.');
             }, $this->audit('login', $id, 'session'));
-             $raw = SecretsBackendCodec::b64(random_bytes(32)); $csrf = SecretsBackendCodec::b64(random_bytes(32));
-            $this->store->put(hash('sha256', $raw), 'session', ['credential' => $id, 'administrator' => $entry['administrator'], 'revocation' => $current['state']['identity']['revocation'], 'csrf' => $csrf,
-                'origin' => $this->settings['origin'], 'originGeneration'=>$this->originGeneration($current['state']), 'created' => time(), 'last' => time()], time() + 3600);
-            return ['data' => ['authenticated' => true, 'portalAuthenticated' => $this->settings['origin'] === $this->primaryOrigin() || SecretsBackendBackupOriginPolicy::credentialFull($current['state'], $entry), 'csrf' => $csrf], 'cookie' => $this->cookieName() . '=' . $raw . '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600'];
+            $portalOnly = ($challenge['context']['portalOnly'] ?? false) === true;
+            if (!($this->store instanceof SecretsBackendNativeStore)) return $this->issueSessions($current, $id, false);
+            return $this->store->withActiveSnapshot(function (array $checked) use ($committed, $id, $portalOnly, $request): array {
+                if (!SecretsBackendCodec::same($checked['head'], $committed)) throw new RuntimeException('Login state changed before session issuance.');
+                return $this->issueSessions($checked, $id, $portalOnly, $request);
+            });
+        }
+        if ($action === 'logout') {
+            $this->requestContext['stage']='session';
+            self::exact($data, []);
+            if ($this->store instanceof SecretsBackendNativeStore) {
+                return $this->store->withActiveSnapshot(fn(array $checked): array => $this->logout($request, $checked));
+            }
+            return $this->logout($request, $current);
         }
         $this->requestContext['stage']='session';
         $session = $this->session($request, $current);
@@ -275,7 +394,6 @@ final class SecretsBackendApplication
         if ($action === 'connectDiscovery') { self::exact($data, []); return ['data'=>['permitted'=>true]]; }
         if ($native instanceof SecretsBackendNativeOperations && in_array($action, ['nativeSetupPreview','nativeSetupRun','nativeSupportStatus','nativeSupportUpload','nativeSupportUploadStatus','nativeOverviewStatus','nativeGlobalStatus','nativeReferencePreview','nativePairingStatus','nativeRetryPeerDelivery','legacySources','legacyPreview','nativeUploadBegin','nativeUploadChunk','nativeUploadFinish','nativeOperationStatus'], true)) return ['data' => $native->request($action, $data)];
         if (in_array($action,['nativeCandidateOptions','nativeCandidateSubmit'],true)) return ['data'=>$this->nativeCandidate($action,$data,$session,$current)];
-        if ($action === 'logout') { self::exact($data, []); $this->store->delete($session['hash']); return ['data' => ['loggedOut' => true], 'cookie' => $this->cookieName() . '=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0']; }
         if ($action === 'sessionTimeout') {
             if (!($this->store instanceof SecretsBackendNativeStore)) throw new RuntimeException('Session settings are available only for the native vault.');
             self::exact($data, ['seconds']);
