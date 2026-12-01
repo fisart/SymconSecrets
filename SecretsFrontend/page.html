@@ -300,7 +300,7 @@ async function api(action,data={},ticket=generation,recovered=false){
  ensure(ticket);const controller=new AbortController();controllers.add(controller);
  try{const response=await fetch(boot.path,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({action,data})});
  let result;try{result=await response.json();}catch{ensure(ticket);throw Error('Request could not be completed. Check backend status.');}
- ensure(ticket);if(!response.ok){const error=Error(result.error||'Request refused.');error.code=result.code;error.reference=result.reference;if(result.code==='CSRF_INVALID'&&!['session','logout'].includes(action)){error.name='AbortError';await refreshSessionVerification(error);if(!recovered&&snapshot?.native&&['nativeOverviewStatus','nativeGlobalStatus','nativePairingStatus','nativeSetupPreview','nativeSupportUploadStatus'].includes(action))return api(action,data,generation,true);throw error;}if(result.requiresSignIn===true&&snapshot){nativeRelogin(error.message);$('readiness').textContent=error.message;$('readiness').classList.remove('success');error.name='AbortError';}throw error;}return result;
+ ensure(ticket);if(!response.ok){const error=Error(result.error||'Request refused.');error.code=result.code;error.reference=result.reference;if(result.code==='CSRF_INVALID'&&!['session','logout'].includes(action)){error.name='AbortError';await refreshSessionVerification(error);if(!recovered&&snapshot?.native&&['nativeOverviewStatus','nativeGlobalStatus','nativePairingStatus','nativeSetupPreview','nativeSupportUploadStatus'].includes(action))return api(action,data,generation,true);throw error;}if(result.requiresSignIn===true&&snapshot&&action!=='logout'){nativeRelogin(error.message);$('readiness').textContent=error.message;$('readiness').classList.remove('success');error.name='AbortError';}throw error;}return result;
  }finally{controllers.delete(controller);}
 }
 function binary(text){const raw=atob(text.replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));}
@@ -332,7 +332,34 @@ function renderCredentials(){const list=$('credentials');list.replaceChildren();
 function target(allowRoot=false){const path=JSON.parse($('path').value);if(!Array.isArray(path)||(!path.length&&!allowRoot))throw Error('Choose a non-root JSON path.');return{scope:$('scope').value,path,revision};}
 async function review(operation,text,ticket=generation){if(!snapshot)throw Error('Sign in first.');const prepared=await api('prepare',{operation},ticket);approval={...prepared,uiOperation:operation};$('reviewText').textContent=(prepared.reviewSummary?((typeof peerWizardApprovalText==='function'&&peerWizardApprovalText(prepared.reviewSummary))||JSON.stringify(prepared.reviewSummary,null,2))+'\n\n':'')+text+(prepared.requiresHardware?' An approved hardware key is required.':'');$('review').showModal();}
 run($('signin'),async ticket=>{if(!window.PublicKeyCredential)throw Error('WebAuthn is not available in this browser.');const begin=await api('authOptions',{},ticket);const credential=await ceremony('get',options(begin.options),ticket);const result=await api('authVerify',{challengeId:begin.challengeId,credential:assertion(credential)},ticket);csrf=result.csrf;await load(ticket);});
-run($('logout'),async()=>{invalidate();const ticket=generation;try{try{await api('logout',{},ticket);}catch(error){if(!snapshot||error.name==='AbortError')throw error;const status=await api('status',{},ticket);if(!status.portalLogoutToken)throw error;csrf=status.portalLogoutToken;await api('logout',{},ticket);}}finally{if(ticket===generation){csrf='';revision='';snapshot=null;selected=null;$('sessionTimeout').disabled=true;renderPortalSessionPolicy(null);clearSecrets();clearSetup();$('login').hidden=false;$('logout').hidden=true;$('tree').textContent='Signed out.';$('credentials').textContent='Signed out.';$('readiness').textContent='Signed out.';tab('overview');}}});
+run($('logout'),async()=>{
+ invalidate();
+ const ticket=generation,adminToken=csrf;
+ clearSecrets();
+ try{
+  try{await api('logout',{},ticket);}
+  catch(error){
+   if(error.name==='AbortError'||!['CSRF_INVALID','LOGIN_REQUIRED','SESSION_EXPIRED','SESSION_INVALID'].includes(error.code))throw error;
+   const status=await api('status',{},ticket);
+   if(status.portalLogoutToken){
+    csrf=status.portalLogoutToken;
+    await api('logout',{},ticket);
+   }else if(error.code==='CSRF_INVALID')throw error;
+  }
+ }catch(error){
+  if(ticket===generation&&error.name!=='AbortError'){
+   csrf=adminToken;
+   message('Sign-out could not be confirmed. Try again.',true);
+  }
+  return;
+ }
+ if(ticket!==generation)return;
+ csrf='';revision='';snapshot=null;selected=null;
+ $('sessionTimeout').disabled=true;renderPortalSessionPolicy(null);clearSetup();
+ $('login').hidden=false;$('logout').hidden=true;
+ $('tree').textContent='Signed out.';$('credentials').textContent='Signed out.';$('readiness').textContent='Signed out.';
+ tab('overview');
+});
 run($('reviewConfiguration'),async ticket=>{const candidate=await api('configurationPreview',{},ticket);await review({kind:'configuration',profile:candidate.profile},'Activate this exact hardware trust profile: '+JSON.stringify({revision:candidate.profile.settings.HardwareTrustVersion,roots:candidate.profile.settings.HardwareRootsDirectory,models:JSON.parse(candidate.profile.settings.HardwareAAGUIDs),rootFingerprints:candidate.profile.files.HardwareRoots},null,2)+' · digest '+candidate.digest+'. Existing hardware credentials must be re-enrolled if the trust revision changes.',ticket);});
 function revealedValueActive(value,button,ticket){return ticket===generation&&pageActive&&!document.hidden&&!!snapshot&&secureOrigin()&&value.isConnected&&button.isConnected;}
 function valueCopyButton(value,label){const button=document.createElement('button'),ticket=generation;button.type='button';button.className='secretCopy';button.textContent='📋';button.title='Copy value';button.setAttribute('aria-label','Copy value of '+String(label));button.addEventListener('click',async event=>{

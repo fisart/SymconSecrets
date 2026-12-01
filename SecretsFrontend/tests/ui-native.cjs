@@ -13,6 +13,7 @@ async function fixture(config={}){
  const descriptor={backend:'456',endpoint:'https://secrets.example.test/hook/secrets_peer_456',vaultId:'vault-a',treeId:'tree-a'};
  const n={nativeOnlyReplacement:true,legacyImportAvailable:true,info:{vaultId:'vault-a',usedBytes:4096,capacityBytes:524288,directorySync:true},peerEndpoint:descriptor.endpoint,peerDescriptor:descriptor,globalTreeId:'tree-a',globalWritable:true,queuedJobs:0,peers:[],ownedTrees:[],received:[{id:'tree-b',owner:'vault-b',at:'2026-11-01T01:00:00Z',revision:'7',entries:[{path:[],type:'object',children:1},{path:['Shared <safe>'],type:'string'}]}],transfers:{},machines:[],hardwareProfile:{version:'none',fingerprints:{},aaguids:[]},providers:[],effects:{}};
  const snapshot={csrf:'csrf',revision:'3',hardware:{write:false,identity:false,export:false,reveal:false},global:[{path:[],type:'object',children:1},{path:['ASK'],type:'object',children:2},{path:['ASK','Login'],type:'object',children:1},{path:['ASK','Login','Password'],type:'string'}],local:[{path:[],type:'object',children:0}],credentials:[{id:'key-a',label:'Key <safe>',active:true,hardware:false}],native:n};
+ if(config.portalPolicy)n.portalSessionPolicy=config.portalPolicy;
  if(config.origin){descriptor.endpoint=config.origin+'/hook/secrets_peer_456';n.peerEndpoint=descriptor.endpoint;n.primaryOrigin='https://secrets.example.test';n.fullAdministrator=config.full===true;n.backupOrigin={version:2,status:'active',origin:config.origin,generation:'a'.repeat(64),rights:['read','write','export','admin']};}
  const dom=new JSDOM(config.origin?source.replaceAll('https://secrets.example.test',config.origin):source,{url:(config.origin||'https://secrets.example.test')+'/hook/secrets_frontend_123',runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:v,beforeParse(w){
   Object.defineProperty(w,'crypto',{value:{subtle:webcrypto.subtle,randomUUID:()=>webcrypto.randomUUID(),getRandomValues:array=>{randomCalls++;return randomOverride?randomOverride(array):webcrypto.getRandomValues(array);}}});w.TextEncoder=TextEncoder;const nativeTimeout=w.setTimeout.bind(w);w.setTimeout=(fn,ms,...args)=>{if(ms===10000){globalTimers.push(fn);return -10000;}if(ms===30000)maskTimers.push(fn);return nativeTimeout(fn,ms,...args)};
@@ -24,7 +25,12 @@ async function fixture(config={}){
    if(r.action==='nativeOverviewStatus'){if(overviewFailure)throw Error('Status unavailable');data={...n,overview:n.overview||{globalValues:1,localValues:0,credentials:1,hardwareCredentials:0,magicCredentials:0,machines:0,providers:0,pendingEffects:0,storage:n.info},serverTime:n.serverTime||1793656603};}
    if(r.action==='nativeReferencePreview')data={entries:[{path:['Password'],type:'string',children:0}],truncated:false};
    if(r.action==='nativeGlobalStatus')data={revision:snapshot.revision,global:snapshot.global,local:snapshot.local,sharedGlobal:n.sharedGlobal};
-   if(r.action==='status')data={ready:true,enrollmentNeeded:false};if(r.action==='session')data=snapshot;
+   if(r.action==='status')data={ready:true,enrollmentNeeded:false,...(config.signOut==='portal'?{portalLogoutToken:'portal-only-token'}:{})};
+   if(r.action==='session')data=snapshot;
+   if(r.action==='logout'&&config.signOut==='offline')throw Error('Network is offline');
+   if(r.action==='logout'&&config.signOut==='portal'&&options.headers['X-CSRF-Token']!=='portal-only-token'){
+    return {ok:false,json:async()=>({code:'SESSION_EXPIRED',requiresSignIn:true,error:'Editor locked'})};
+   }
    if(r.action==='legacySources')data={sources:[{id:6000,name:'Old <safe>',ready:true},{id:6002,name:'Inactive vault',ready:false}]};
    if(r.action==='legacyPreview'&&config.legacyPreviewWait)await config.legacyPreviewWait;
    if(r.action==='legacyPreview')data={candidate:'legacy-candidate',digest:'legacy-digest',review:{scope:r.data.scope??'all',source:{id:6000,name:'Old <safe>',role:'sender',legacyVaultLocation:'Encrypted Vault variable',legacyKeyFolder:'/old/keys',suggestedVaultDirectory:'/old/keys/secrets-native-data-6000',suggestedKeyDirectory:'/old/keys/secrets-native-keys-6000',warnings:[],connections:[{name:'Remote vault',legacyEndpoint:'https://peer.example/hook/secrets_123'}]},summary:{global:{added:2,unchanged:0,kept:1,replaced:0,conflicts:[['Existing']]},local:{added:1,unchanged:0,kept:0,replaced:0,conflicts:[]}},excluded:['__AUTH__'],storage:{action:r.data.vaultLocation==='imported'||r.data.keyLocation==='imported'?'use-selected':'keep-current',current:{vaultDirectory:'/current/data',keyDirectory:'/current/keys'},vaultDirectory:r.data.vaultLocation==='imported'?'/old/keys/secrets-native-data-6000':'/current/data',keyDirectory:r.data.keyLocation==='imported'?'/old/keys/secrets-native-keys-6000':'/current/keys'},conflictPolicy:'keep'}};
@@ -124,5 +130,29 @@ if(require.main===module)(async()=>{
  g('globalConflictList').querySelector('input[type=radio]').click();conflictButtons()[1].click();await tick();let resolve=merged.calls.filter(r=>r.action==='prepare').at(-1).data.operation;assert.deepEqual(resolve,{kind:'nativeGlobalResolve',path:['ASK','Login','Password'],digest:'exact-conflict',choices:[{id:'left-version',name:'Password'}]});g('cancelReview').click();await tick();
  const names=g('globalConflictList').querySelectorAll('input[type=text]');names[0].value='Password';names[1].value='Password spare';conflictButtons()[2].click();await tick();resolve=merged.calls.filter(r=>r.action==='prepare').at(-1).data.operation;assert.deepEqual(resolve.choices,[{id:'left-version',name:'Password'},{id:'right-version',name:'Password spare'}]);g('cancelReview').click();await tick();
  merged.setHardware(true);conflictButtons()[0].click();await tick();assert.equal(merged.calls.filter(r=>r.action==='prepare').at(-1).data.operation.kind,'nativeGlobalReveal');g('cancelReview').click();await tick();g('logout').click();await tick();assert.equal(g('globalConflictList').childNodes.length,0,'Logout retained conflict metadata.');assert.equal(merged.errors.length,0,merged.errors.map(e=>e.message).join('\n'));merged.dom.window.close();}
+ {
+  const portal=await fixture({signOut:'portal',portalPolicy:{minutes:60,editable:true,received:true}});
+  const g=portal.$;
+  portal.dom.window.document.querySelector('[data-tab="backup"]').click();
+  assert.equal(g('portalSessionSettings').hidden,false);
+  assert.equal(g('portalSessionMinutes').value,'60');
+  g('portalSessionMinutes').value='4320';
+  g('reviewPortalSession').click();
+  await tick();
+  assert.deepEqual(portal.calls.at(-1).data.operation,{kind:'nativePortalSessionPolicy',minutes:4320});
+  assert.equal(g('review').open,true);
+  g('cancelReview').click();
+  g('logout').click();
+  await tick();
+  assert.deepEqual(portal.calls.slice(-3).map(r=>r.action),['logout','status','logout']);
+  assert.equal(g('readiness').textContent,'Signed out.');
+  portal.dom.window.close();
+  const offline=await fixture({signOut:'offline'});
+  offline.$('logout').click();
+  await tick();
+  assert.match(offline.$('message').textContent,/Sign-out could not be confirmed/);
+  assert.equal(offline.$('logout').hidden,false);
+  offline.dom.window.close();
+ }
  process.stdout.write('PASS integrated native HTML: masked shared trees, scope defaults, exact approval, one-use outputs, backup download, lost-result lookup, re-login, secure unsaved password generation, value copy/fallback/expiry, empty folder rename/delete, path updates, root/read-only protection and navigation cleanup\n');
 })().catch(e=>{process.stderr.write(e.stack+'\n');process.exit(1);});
