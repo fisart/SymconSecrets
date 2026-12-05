@@ -97,6 +97,13 @@ final class SecretsBackendApplication
     {
         try {
             if (($request['origin'] ?? null) !== $this->settings['origin']) return false;
+            if ($this->store instanceof SecretsBackendNativeStore) {
+                return $this->store->withActiveSnapshot(function (array $current) use ($request): bool {
+                    $session = $this->portalSession($request, $current);
+                    $this->store->authorize('legacy-portal', hash('sha256', $session['hash']), $current, static function (): void {});
+                    return true;
+                });
+            }
             $current = $this->store->read();
             $session = $this->portalSession($request, $current);
             $this->store->authorize('legacy-portal',hash('sha256',$session['hash']),$current,

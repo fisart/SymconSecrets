@@ -115,7 +115,7 @@ trait SecretsBackendLegacyRuntime
     public function ExportLocalSecrets(): string { return $this->legacyValue(__FUNCTION__,[]); }
     public function ImportLocalSecrets(string $json): bool { return $this->legacyValue(__FUNCTION__,[$json]); }
     public function GetExplorerFields(string $ident): array { return $this->legacyValue(__FUNCTION__,[$ident]); }
-    private function legacyOrigin(array $server): string
+    private function legacyOrigin(array $server, ?array $state = null): string
     {
         $front=$this->ReadPropertyInteger('FrontendInstanceID');
         if(!IPS_GetProperty($front,'Enabled')||IPS_HasChanges($front))throw new RuntimeException('Legacy browser access requires an enabled frontend with applied settings.');
@@ -124,7 +124,8 @@ trait SecretsBackendLegacyRuntime
         $host=$proxy&&isset($server['HTTP_X_FORWARDED_HOST'])?$server['HTTP_X_FORWARDED_HOST']:($server['HTTP_HOST']??'');
         $origin=SecretsFrontendConfiguration::origin('https://'.$host);$primary=$this->ReadPropertyString('AdminOrigin');
         if($origin!==$primary){
-            $state=$this->nativeStore()->read()['state'];$p=$state['policy']['backupOrigin']??null;
+            $state ??= $this->nativeStore()->read()['state'];
+            $p=$state['policy']['backupOrigin']??null;
             if(!SecretsBackendBackupOriginPolicy::full($state)||$origin!==($p['origin']??'')||!SecretsFrontendConnectDiscovery::secureRoute($server,$origin,$proxies,SecretsFrontendConnectDiscovery::local()))throw new RuntimeException('Unknown or unverified legacy browser origin.');
         }
         return $origin;
@@ -168,11 +169,13 @@ trait SecretsBackendLegacyRuntime
             if (!is_array($server)) {
                 return false;
             }
-            $this->nativeApplication();
-            $origin = $this->legacyOrigin($server);
-            return $this->nativeApplication($origin)->portalAuthenticated([
-                'cookie' => (string)($server['HTTP_COOKIE'] ?? ''), 'origin' => $origin
-            ]);
+            $store = $this->nativeStore();
+            return $store->withActiveSnapshot(function (array $current) use ($store, $server): bool {
+                $origin = $this->legacyOrigin($server, $current['state']);
+                return $this->nativeApplication($origin, $store)->portalAuthenticated([
+                    'cookie' => (string)($server['HTTP_COOKIE'] ?? ''), 'origin' => $origin
+                ]);
+            });
         } catch (Throwable $error) {
             return false;
         }
