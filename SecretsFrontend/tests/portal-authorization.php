@@ -28,6 +28,9 @@ $_SERVER=$explicit;
 secExpect($back->IsNativePortalAuthenticated()===true,'The original public entry point lost its in-process session context.');
 $_SERVER=[];
 secExpect($back->IsNativePortalAuthenticatedWithContext(json_encode($explicit,JSON_THROW_ON_ERROR))===true,'Valid browser session was lost across a module call.');
+secExpect(!$back->IsNativePortalAuthenticatedWithContext(json_encode(
+    array_replace($explicit, ['HTTP_COOKIE'=>$portalCookie.'; '.$portalCookie]), JSON_THROW_ON_ERROR
+)), 'Duplicate protected-page cookies authenticated.');
 secExpect($back->IsNativePortalAuthenticatedWithContext(json_encode(array_replace($explicit,['HTTP_HOST'=>'wrong.example']),JSON_THROW_ON_ERROR))===false,'Wrong origin authenticated.');
 secExpect($back->IsNativePortalAuthenticatedWithContext('{')===false,'Malformed request context authenticated.');
 secExpect($store->get($sessionId,'session')===$before&&$store->get($portalId,'portal-session')===$portalBefore&&$store->head()===$head,'Explicit context changed the session or vault.');
@@ -57,6 +60,8 @@ secExpect($login['data']['authenticated']===true&&$login['data']['portalAuthenti
     'Protected-page verification did not issue only a secure 72-hour cookie.');
 secReject(static fn()=>$invoke('authVerify',$verification),'Login challenge was replayable.');
 $request['cookie']=$cookie($login['portalCookie']);$portalId=$cookieId($request['cookie']);
+$portalContext = json_encode(array_replace($explicit, ['HTTP_COOKIE'=>$request['cookie']]), JSON_THROW_ON_ERROR);
+secExpect($back->IsNativePortalAuthenticatedWithContext($portalContext),'Portal-only cookie failed the native module entry point.');
 secExpect($invoke('portalAuthOptions')['data']===['authenticated'=>true],'Portal-only session was not accepted.');
 secReject(static fn()=>$invoke('session'),'Portal-only session opened the editor.');
 secReject(static fn()=>$invoke('logout'),'Logout accepted a missing CSRF token.');
@@ -65,6 +70,7 @@ secReject(static fn()=>$invoke('session'),'Portal logout token acquired an edito
 $logout=$invoke('logout');
 secExpect(str_ends_with($logout['cookie'],'Max-Age=0')&&str_ends_with($logout['portalCookie'],'Max-Age=0'),'Sign-out did not clear both browser cookies.');
 secReject(static fn()=>$store->get($portalId,'portal-session'),'Sign-out left the portal session active.');
+secExpect(!$back->IsNativePortalAuthenticatedWithContext($portalContext),'A signed-out cookie remained authorized by the native module entry point.');
 secExpect(isset($invoke('portalAuthOptions')['data']['challengeId']),'Signed-out portal session was reusable.');
 
 $request['cookie']='';$request['csrf']='';
@@ -81,6 +87,9 @@ secExpect(isset($invoke('portalAuthOptions')['data']['challengeId']),'Increasing
 $current=$store->read();
 $store->change($current['head'],SecretsBackendCodec::uuid(),hash('sha256','authorization-revocation'),static function(array $s):array{$s['identity']['revocation']++;return $s;});
 secReject(static fn()=>$invoke('session'),'Revocation did not end editor access.');
+secExpect(!$back->IsNativePortalAuthenticatedWithContext(json_encode(
+    array_replace($explicit, ['HTTP_COOKIE'=>$request['cookie']]), JSON_THROW_ON_ERROR
+)), 'The native module entry point accepted a revoked session.');
 secExpect(isset($invoke('portalAuthOptions')['data']['challengeId']),'Revoked session skipped verification.');
 $server=['HTTP_HOST'=>'secrets.example.test','HTTPS'=>'on'];
 $url=$back->GetNativePortalLoginURL('/hook/library',json_encode($server));

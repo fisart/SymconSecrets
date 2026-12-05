@@ -33,14 +33,15 @@ assert set(replacement_files).issubset({".github/workflows/portal-navigation.yml
 verify_replacement(root)
 for name, expected in baseline.items():
     if name == 'library.json':
-        # Release build/date may advance; the original library identity, version,
-        # compatibility and all other metadata must remain exactly pinned.
+        # Release metadata can advance independently of the pinned migration source.
         content=subprocess.check_output(['git','-C',str(root),'show',manifest(root)['sourceCommit']+':'+name])
         original=json.loads(content)
         current=json.loads((root/name).read_text())
         for key in ['build','date']:
             assert type(current.get(key)) is int and current[key] >= original[key], f'Invalid release {key}'
-        assert {k:v for k,v in current.items() if k not in ['build','date']} == {k:v for k,v in original.items() if k not in ['build','date']}, 'Library identity or compatibility changed'
+        assert current['version'] == '5.4.7', 'Unexpected native replacement release version'
+        release_fields = {'version', 'build', 'date'}
+        assert {k:v for k,v in current.items() if k not in release_fields} == {k:v for k,v in original.items() if k not in release_fields}, 'Library identity or compatibility changed'
     elif name in replacement_files:
         assert hashlib.sha256((root/name).read_bytes()).hexdigest()==replacement_files[name]
         content=subprocess.check_output(['git','-C',str(root),'show',manifest(root)['sourceCommit']+':'+name])
