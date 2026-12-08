@@ -120,9 +120,16 @@ trait SecretsBackendNativeBackend
             'consistency' => SecretsBackendNativeHealth::guarantees(),
             'emergency' => json_decode($this->GetEmergencyStatus(),true)];
         if ($result['initialized']) {
-            try { $store = $this->nativeStore(); $meta = $store->metadata(); $result += $meta;$result['storage']=$store->storagePaths(); $result['ready'] = $this->ReadPropertyBoolean('Enabled');
-                $result['backupOrigin']=$store->read()['state']['policy']['backupOrigin']??null;
-                $result['enrollmentNeeded'] = count($store->read()['state']['identity']['credentials']) === 0;
+            try {
+                $store = $this->nativeStore();
+                $result = array_replace($result, $store->withActiveSnapshot(function (array $current) use ($store): array {
+                    return $store->metadata() + [
+                        'storage' => $store->storagePaths(),
+                        'ready' => $this->ReadPropertyBoolean('Enabled'),
+                        'backupOrigin' => $current['state']['policy']['backupOrigin'] ?? null,
+                        'enrollmentNeeded' => count($current['state']['identity']['credentials']) === 0,
+                    ];
+                }));
             } catch (Throwable $e) { $result['message'] = $e->getMessage(); }
         }
         return SecretsBackendCodec::json($result);

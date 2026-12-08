@@ -427,14 +427,42 @@ final class SecretsBackendApplication
             return ['data' => ['fields' => SecretsBackendTree::reveal((new SecretsBackendSecretReferences($current['state']))->read($operation['scope'],$operation['path'],null,false,true)), 'clearAfterSeconds' => 30]];
         }
         if ($action === 'session' || $action === 'list') {
-            self::exact($data, []); $this->store->authorize('metadata', hash('sha256', $session['hash'] . ':' . $current['head']['digest']), $current,
+            $browseScope = null;
+            if ($action === 'session' && $this->store instanceof SecretsBackendNativeStore && ($data['view'] ?? null) === 'secrets') {
+                self::exact($data, ['view', 'scope']);
+                if (!in_array($data['scope'], ['global', 'local'], true)) {
+                    throw new InvalidArgumentException('Unexpected request fields.');
+                }
+                $browseScope = $data['scope'];
+            } else {
+                self::exact($data, []);
+            }
+
+            $this->store->authorize('metadata', hash('sha256', $session['hash'] . ':' . $current['head']['digest']), $current,
                 function (array $checked) use ($request): void { $this->session($request, $checked); }, $this->audit('metadata', $session['credential'], 'listing'));
             if ($this->store instanceof SecretsBackendNativeStore) $session = $this->store->refreshAdministratorSession($session['hash']) + ['hash' => $session['hash']];
             else { $session['last'] = time(); $this->store->replace($session['hash'], 'session', array_diff_key($session, ['hash' => true]), $session['created'] + 3600); }
-            return ['data' => ['authenticated' => true, 'csrf' => $session['csrf'], 'idleLimit' => (int)($session['idleLimit'] ?? 900), 'revision' => $current['state']['vault']['revision'], 'hardware' => $current['state']['policy']['hardware'],
+            $response = ['authenticated' => true, 'csrf' => $session['csrf'], 'idleLimit' => (int)($session['idleLimit'] ?? 900),
+                'revision' => $current['state']['vault']['revision'], 'hardware' => $current['state']['policy']['hardware']];
+
+            if ($browseScope !== null) {
+                $entries = $this->store->withActiveSnapshot(function (array $checked) use ($current, $request, $browseScope): array {
+                    if ($checked['state'] !== $current['state']) {
+                        throw new RuntimeException('Authorization state changed; repeat full verification.');
+                    }
+                    $this->session($request, $checked);
+                    $tree = $browseScope === 'global'
+                        ? SecretsBackendSharedGlobal::available($checked['state'])
+                        : $checked['state']['vault']['local'];
+                    return SecretsBackendTree::listing($tree);
+                });
+                return ['data' => $response + ['view' => 'secrets', 'scope' => $browseScope, 'entries' => $entries]];
+            }
+
+            return ['data' => $response + [
                 ...(new SecretsBackendSecretReferences($current['state']))->listings(),
                 'native' => $native instanceof SecretsBackendNativeOperations ? $native->metadata($current['state']) : null,
-                'credentials' => array_map(static fn($c) => array_intersect_key($c, array_flip(['id', 'label', 'active', 'hardware', 'aaguid', 'trustVersion', 'tested'])), array_values($current['state']['identity']['credentials']))]];
+                'credentials' => array_map(static fn($c) => array_intersect_key($c, array_flip(['id', 'label', 'active', 'hardware', 'aaguid', 'tested'])), array_values($current['state']['identity']['credentials']))]];
         }
         if ($action === 'configurationPreview') {
             self::exact($data, []); $candidate = $this->candidateProfile($current['state']);
