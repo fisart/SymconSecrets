@@ -4,8 +4,8 @@
   "name": "Secrets Manager",
   "url": "https://github.com/fisart/SymconSecrets",
   "version": "5.4.7",
-  "build": 28,
-  "date": 1796449776,
+  "build": 29,
+  "date": 1796688373,
   "compatibility": {
     "version": "5.0"
   }

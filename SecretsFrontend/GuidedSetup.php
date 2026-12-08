@@ -27,7 +27,7 @@ trait SecretsFrontendGuidedSetup
     public function BeginGuidedSetup(string $Address,string $ProxyIPs): string { throw new RuntimeException('Setup codes have been removed. Use Open setup.'); }
     public function CancelGuidedSetup(): void { $this->CancelBootstrap(); }
     public function BeginAdministratorEnrollment(string $Label,bool $Hardware): string { throw new RuntimeException('Manual administrator codes have been removed. Use a passkey candidate.'); }
-    private function gateway(array $request): array
+    private function gateway(array $request, ?array $native = null): array
     {
         $action=$request['action'];
         if(str_starts_with($action,'bootstrap')&&$request['origin']!==($this->bootstrapState()['origin']??$this->settings()['AdminOrigin']))return ['status'=>403,'data'=>['error'=>'Use the primary address for initial setup and recovery.'],'cookie'=>''];
@@ -35,7 +35,7 @@ trait SecretsFrontendGuidedSetup
             try{return ['status'=>200]+$this->bootstrapRequest($request);}catch(Throwable $e){return ['status'=>403,'data'=>['error'=>$e->getMessage()],'cookie'=>''];}
         }
         if(in_array($action,['guidedDiscover','guidedPreview','guidedApply','guidedCancel','setupPreview','setupCreate','enrollmentOptions','enrollmentVerify'],true))return ['status'=>403,'data'=>['error'=>'Code-based setup and enrollment have been removed.'],'cookie'=>''];
-        $native=$this->bootstrapNative();
+        $native ??= $this->bootstrapNative();
         if(!($native['initialized']??false))return ['status'=>$action==='status'?200:503,'data'=>$action==='status'?['ready'=>false,'guidedV2Only'=>true,'setupAvailable'=>$this->guidedActive(),'message'=>'Open setup in the trusted Symcon console, then prepare your first passkey here.']:['error'=>'Native vault not initialized.'],'cookie'=>''];
         $reply=json_decode(SECB_HandleFrontendRequest($this->backend(),$this->InstanceID,SecretsFrontendConfiguration::encode($request)),true,96,JSON_THROW_ON_ERROR);
         if($action==='connectDiscovery'&&($reply['status']??0)===200){

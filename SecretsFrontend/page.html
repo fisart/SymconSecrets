@@ -565,7 +565,57 @@ run($('browserSourceApply'),async()=>{
 });
 
 /* %%BOOTSTRAP%% */
-(async()=>{await Promise.resolve();renderSetupPurpose();if(boot.backupEnrollment){document.body.classList.add('connectPending');tab('connectEnrollment');return;}try{const status=await api('status');$('readiness').textContent=status.ready?'Backend is ready. Sign in with your passkey.':status.message;if(status.ready){installationReady=true;renderSetupPurpose();if(setupRecovery)tab('setup');else{try{await load();}catch{if(status.portalLogoutToken){csrf=status.portalLogoutToken;$('logout').hidden=false;}}}}else{renderSetupPurpose();tab('setup');}}catch{$('readiness').textContent='Check the paired instances and configured HTTPS origin.';}})();
+(async () => {
+    await Promise.resolve();
+    renderSetupPurpose();
+    if (boot.backupEnrollment) {
+        document.body.classList.add('connectPending');
+        tab('connectEnrollment');
+        return;
+    }
+
+    let retrySession = true;
+    try {
+        if (boot.vaultInitialized === true && !setupRecovery) {
+            try {
+                await load();
+                return;
+            } catch (error) {
+                if (error.name === 'AbortError') return;
+                retrySession = !['LOGIN_REQUIRED', 'SESSION_EXPIRED', 'SESSION_INVALID'].includes(error.code);
+            }
+        }
+
+        const status = await api('status');
+        $('readiness').textContent = status.ready ? 'Backend is ready. Sign in with your passkey.' : status.message;
+        if (!status.ready) {
+            renderSetupPurpose();
+            tab('setup');
+            return;
+        }
+
+        installationReady = true;
+        renderSetupPurpose();
+        if (setupRecovery) {
+            tab('setup');
+            return;
+        }
+        if (retrySession) {
+            try {
+                await load();
+                return;
+            } catch (error) {
+                if (error.name === 'AbortError') return;
+            }
+        }
+        if (status.portalLogoutToken) {
+            csrf = status.portalLogoutToken;
+            $('logout').hidden = false;
+        }
+    } catch (error) {
+        if (error.name !== 'AbortError') $('readiness').textContent = 'Check the paired instances and configured HTTPS origin.';
+    }
+})();
 /* %%NATIVE_ADMIN%% */
 /* %%PAIRING_WIZARD%% */
 /* %%PAIRING_COORDINATOR%% */
