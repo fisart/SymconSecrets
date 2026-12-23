@@ -4,6 +4,8 @@ require_once __DIR__.'/../../SecretsFrontend/tests/BootstrapFixture.php';
 class IPSModuleStrict extends IPSModule
 {
     public int $parentApplies=0;
+    public array $subscriptions=[];
+    protected function RegisterMessage($sender,$message): void {$this->subscriptions[]=[$sender,$message];}
     public function ApplyChanges(): void {++$this->parentApplies;parent::ApplyChanges();}
     protected function RegisterVariableString($k,$n,$p='',$position=0): void {if(!array_key_exists($k,$this->values))parent::RegisterVariableString($k,$n,$p,$position);}
     protected function RegisterPropertyInteger($k,$v): void {if(!array_key_exists($k,$this->properties))parent::RegisterPropertyInteger($k,$v);}
@@ -14,7 +16,8 @@ $entry=__DIR__.'/../../SecretsManager/module.php';$template=__DIR__.'/../templat
 if(file_get_contents($entry)===file_get_contents($template)){require $entry;$actualEntry=true;}
 else{eval(substr(file_get_contents($template),5));$actualEntry=false;}
 function SECB_CallLegacyAPI(int $id,int $source,string $method,string $args): string {return $GLOBALS['instances'][$id]->CallLegacyAPI($source,$method,$args);}
-function SECB_CallBoundLegacyAPI(int $id,string $vault,string $method,string $args): string {return $GLOBALS['instances'][$id]->CallBoundLegacyAPI($vault,$method,$args);}
+$boundCalls=0;
+function SECB_CallBoundLegacyAPI(int $id,string $vault,string $method,string $args): string {++$GLOBALS['boundCalls'];return $GLOBALS['instances'][$id]->CallBoundLegacyAPI($vault,$method,$args);}
 function SECB_IsNativePortalAuthenticated(int $id): bool {return $GLOBALS['instances'][$id]->IsNativePortalAuthenticated();}
 function SECB_GetNativePortalLoginURL(int $id,string $path,string $server): string {return $GLOBALS['instances'][$id]->GetNativePortalLoginURL($path,$server);}
 function SECB_GetLegacyAPIStatus(int $id): string {return $GLOBALS['instances'][$id]->GetLegacyAPIStatus();}
@@ -68,8 +71,38 @@ try{
     $pin=$a->attributes['NativeBackendBinding'];$a->attributes['NativeBackendBinding']=json_encode(['backend'=>5101,'vault'=>'changed-vault']);
     $ok(SEC_GetSecret(49800,'Hikvision')===''&&json_decode($a->buffers['LegacyAPILastFailure'],true)['code']==='PINNED_VAULT_CHANGED','Bound dispatch failed to check the expected vault inside the read.');$a->attributes['NativeBackendBinding']=$pin;
     $GLOBALS['changed'][5101]=true;$ok(SEC_GetKeys(49800)==='[]','Optimized read ignored unapplied backend settings.');$GLOBALS['changed'][5101]=false;
+    // Berlin cold start: the saved backend ID exists before its interface can be called.
+    $GLOBALS['testRunlevel']=10102;$back->status=101;$infoCalls=$back->infoCalls;$calls=$boundCalls;
+    $a->ApplyChanges();$parentApplies=$a->parentApplies;
+    $ok($back->infoCalls===$infoCalls&&$a->timers['NativeBindingRetry']===1000&&$a->status!==102,'Cold start contacted a registered backend before kernel readiness.');
+    $ok(in_array([0,IPS_KERNELMESSAGE],$a->subscriptions,true),'Kernel notification missing.');
+    $a->MessageSink(0,0,IPS_KERNELMESSAGE,[KR_READY]);$a->RetryNativeBinding();
+    $ok($a->timers['NativeBindingRetry']===1000&&$back->infoCalls===$infoCalls,'Early notification or timer bypassed kernel readiness.');
+    $back->status=102;
+    $ok(!json_decode($a->GetReplacementInfo(),true)['ready']&&SEC_GetKeys(49800)==='[]'&&$boundCalls===$calls&&$back->infoCalls===$infoCalls,'Diagnostics or reads bypassed the kernel gate.');
+    $GLOBALS['testRunlevel']=KR_READY;$back->status=101;
+    $a->MessageSink(0,1,IPS_KERNELMESSAGE,[KR_READY]);$a->MessageSink(0,0,KR_READY,[]);$a->MessageSink(0,0,IPS_KERNELMESSAGE,[10102]);
+    $ok($a->timers['NativeBindingRetry']===1000,'Unrelated message accelerated binding.');
+    $a->MessageSink(0,0,IPS_KERNELMESSAGE,[KR_READY]);
+    $ok($a->timers['NativeBindingRetry']===250&&$back->infoCalls===$infoCalls,'Ready notification must only accelerate the pending timer.');
+    $a->RetryNativeBinding();
+    $ok($a->timers['NativeBindingRetry']===5000&&$back->infoCalls===$infoCalls,'Registered backend was called without its interface.');
+    $back->status=201;$a->MessageSink(0,0,IPS_KERNELMESSAGE,[KR_READY]);
+    $ok($a->timers['NativeBindingRetry']===5000,'Duplicate kernel event overrode backoff.');
+    $a->RetryNativeBinding();
+    $ok($a->timers['NativeBindingRetry']===10000&&SEC_GetSecret(49800,'Hikvision')===''&&$boundCalls===$calls&&$back->infoCalls===$infoCalls,'Recovering backend received metadata or application requests.');
+    $back->status=102;$a->RetryNativeBinding();$a->MessageSink(0,0,IPS_KERNELMESSAGE,[KR_READY]);
+    $ok($a->status===102&&$a->timers['NativeBindingRetry']===0&&$a->parentApplies===$parentApplies&&$back->infoCalls===$infoCalls+1&&$a->attributes['NativeBackendBinding']===$pin,'Automatic recovery changed binding or restarted the lifecycle.');
+    $GLOBALS['testRunlevel']=10102;$a->ApplyChanges();$GLOBALS['testRunlevel']=KR_READY;$a->RetryNativeBinding();
+    $ok($a->status===102&&$a->timers['NativeBindingRetry']===0&&str_contains(SEC_GetSecret(49800,'Hikvision'),'NATIVE-ONLY-CANARY'),'Missing notification stranded the binding.');
+    $back->status=201;$infoCalls=$back->infoCalls;
+    $late=new SecretsManager(49999);$GLOBALS['moduleIDs'][49999]=SecretsBackendLegacyImport::MODULE;$late->Create();$late->ApplyChanges();
+    $ok($late->timers['NativeBindingRetry']===5000&&$late->attributes['NativeBackendBinding']===''&&$back->infoCalls===$infoCalls,'Unpinned discovery probed a recovering backend.');
+    $late->properties['NativeBackendInstanceID']=5101;$late->ApplyChanges();
+    $ok(json_decode($late->GetReplacementInfo(),true)['code']==='BACKEND_NOT_READY'&&$late->attributes['NativeBackendBinding']===''&&$back->infoCalls===$infoCalls,'Explicit selection bypassed startup checks.');
+    $late->properties['NativeBackendInstanceID']=0;$back->status=102;
     // Module updates may apply the SEC instance before the backend has recovered.
-    $back->properties['Enabled']=false;$late=new SecretsManager(49999);$GLOBALS['moduleIDs'][49999]=SecretsBackendLegacyImport::MODULE;$late->Create();$late->ApplyChanges();
+    $back->properties['Enabled']=false;$late->ApplyChanges();
     $ok($late->status===200&&$late->timers['NativeBindingRetry']===5000,'Unavailable backend must schedule bounded automatic binding retry.');
     $ok(json_decode($late->GetReplacementInfo(),true)['code']==='NO_READY_BACKEND','Startup diagnostics did not explain the missing ready backend.');
     $parentApplies=$late->parentApplies;
@@ -99,6 +132,9 @@ try{
     secReject(static fn()=>SecretsBackendLegacyImport::read(49800,65536),'Retired vault files were read.');++$checks;
     $policy=SecretsBackendNativeLegacyHTTPS::proposal('https://new-peer.example.test/hook/secrets_peer_99');$ok($policy['policy']===['mode'=>'strict'],'Peer transport depended on retired manager configuration.');
     $grant['enabled']=false;$approve($grant);$ok(SEC_GetKeys(49800)==='[]','Replacement bypassed an explicit native read revocation.');
+    $back->status=200;$calls=$boundCalls;$infoCalls=$back->infoCalls;
+    $ok(SEC_GetKeys(49800)==='[]'&&$boundCalls===$calls+1&&$back->infoCalls===$infoCalls,'A locked pinned backend must retain its own emergency authorization and enforce revocation.');
+    $back->status=102;
     // Real configuration callbacks require a pure JSON response, even with display_errors on.
     restore_error_handler();$oldDisplay=ini_set('display_errors','1');$oldLog=ini_set('log_errors','0');ob_start();
     $options=json_decode(SEC_GetKeys(49800),true);echo json_encode(['elements'=>[['type'=>'Select','name'=>'RemoteServer','options'=>$options]]]);
@@ -122,9 +158,12 @@ $grant['enabled']=true;$approve($grant);
     $nativeStore=(new ReflectionMethod(SecretsBackend::class,'nativeStore'))->invoke($back);$nativeStore->invalidate();
     $ok(SEC_GetKeys(49800)==='[]','Optimized read returned data from a fenced runtime.');$ok($back->Recover(),'Recovery after runtime fencing failed.');
     $back->properties['Enabled']=false;$ok(SEC_GetKeys(49800)==='[]'&&!json_decode($a->GetReplacementInfo(),true)['ready'],'Unavailable native backend fell back to old storage.');$back->properties['Enabled']=true;
-    $other=new ReplacementReadyBackend(5102);$GLOBALS['moduleIDs'][5102]='{52165EDD-B2C0-40EC-8A59-42A97319B6E2}';
+    $other=new ReplacementReadyBackend(5102);$other->status=102;$GLOBALS['moduleIDs'][5102]='{52165EDD-B2C0-40EC-8A59-42A97319B6E2}';
     $new=new SecretsManager(50000);$GLOBALS['moduleIDs'][50000]=SecretsBackendLegacyImport::MODULE;$new->Create();$new->ApplyChanges();$ok($new->status===200&&$new->properties['NativeBackendInstanceID']===0,'Ambiguous backend selection guessed a target.');
-    $a->properties['NativeBackendInstanceID']=5102;$ok(SEC_GetKeys(49800)==='[]','Pinned vault identity silently changed.');$a->properties['NativeBackendInstanceID']=5101;
+    $ok($new->timers['NativeBindingRetry']===0&&json_decode($new->GetReplacementInfo(),true)['code']==='AMBIGUOUS_BACKENDS','Ambiguous discovery must stop retries.');
+    $a->properties['NativeBackendInstanceID']=5102;$a->ApplyChanges();
+    $ok($a->timers['NativeBindingRetry']===0&&$a->attributes['NativeBackendBinding']===$pin&&json_decode($a->GetReplacementInfo(),true)['code']==='PINNED_VAULT_CHANGED','A different backend replaced the pin or triggered retries.');
+    $ok(SEC_GetKeys(49800)==='[]','Pinned vault identity silently changed.');$a->properties['NativeBackendInstanceID']=5101;
     unset($GLOBALS['instances'][5102],$GLOBALS['moduleIDs'][5102]);$back->ApplyChanges();$back->Recover();$a->ApplyChanges();$ok(str_contains(SEC_GetSecret(49800,'Hikvision'),'native-role-independent'),'Preserved native binding failed after restart.');$ok(!SEC_IsPortalAuthenticated(49800),'Restart retained the browser session.');
     echo 'PASS '.$checks.' native-only SEC replacement checks ('.($actualEntry?'actual registered module':'exact replacement template')."): unchanged IDs/calls, automatic/pinned backend, no old configuration/files/auth/sync/fallback, frozen/approved writes, native session/redirects, revocation, ambiguity and restart\n";
 }finally{restore_error_handler();$remove=static function($p)use(&$remove){if(is_dir($p)&&!is_link($p)){foreach(scandir($p)as$n)if($n!=='.'&&$n!=='..')$remove($p.'/'.$n);rmdir($p);}elseif(file_exists($p))unlink($p);};if(is_dir($root))$remove($root);}
