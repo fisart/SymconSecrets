@@ -14,6 +14,7 @@ async function fixture(config={}){
  const n={nativeOnlyReplacement:true,legacyImportAvailable:true,info:{vaultId:'vault-a',usedBytes:4096,capacityBytes:524288,directorySync:true},peerEndpoint:descriptor.endpoint,peerDescriptor:descriptor,globalTreeId:'tree-a',globalWritable:true,queuedJobs:0,peers:[],ownedTrees:[],received:[{id:'tree-b',owner:'vault-b',at:'2026-11-01T01:00:00Z',revision:'7',entries:[{path:[],type:'object',children:1},{path:['Shared <safe>'],type:'string'}]}],transfers:{},machines:[],hardwareProfile:{version:'none',fingerprints:{},aaguids:[]},providers:[],effects:{}};
  const snapshot={csrf:'csrf',revision:'3',hardware:{write:false,identity:false,export:false,reveal:false},global:[{path:[],type:'object',children:1},{path:['ASK'],type:'object',children:2},{path:['ASK','Login'],type:'object',children:1},{path:['ASK','Login','Password'],type:'string'}],local:[{path:[],type:'object',children:0}],credentials:[{id:'key-a',label:'Key <safe>',active:true,hardware:false}],native:n};
  if(config.portalPolicy)n.portalSessionPolicy=config.portalPolicy;
+ if(config.expand)n.info.canExpandCapacity=true;
  if(config.origin){descriptor.endpoint=config.origin+'/hook/secrets_peer_456';n.peerEndpoint=descriptor.endpoint;n.primaryOrigin='https://secrets.example.test';n.fullAdministrator=config.full===true;n.backupOrigin={version:2,status:'active',origin:config.origin,generation:'a'.repeat(64),rights:['read','write','export','admin']};}
  const dom=new JSDOM(config.origin?source.replaceAll('https://secrets.example.test',config.origin):source,{url:(config.origin||'https://secrets.example.test')+'/hook/secrets_frontend_123',runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:v,beforeParse(w){
   Object.defineProperty(w,'crypto',{value:{subtle:webcrypto.subtle,randomUUID:()=>webcrypto.randomUUID(),getRandomValues:array=>{randomCalls++;return randomOverride?randomOverride(array):webcrypto.getRandomValues(array);}}});w.TextEncoder=TextEncoder;const nativeTimeout=w.setTimeout.bind(w);w.setTimeout=(fn,ms,...args)=>{if(ms===10000){globalTimers.push(fn);return -10000;}if(ms===30000)maskTimers.push(fn);return nativeTimeout(fn,ms,...args)};
@@ -27,6 +28,8 @@ async function fixture(config={}){
    if(r.action==='nativeGlobalStatus')data={revision:snapshot.revision,global:snapshot.global,local:snapshot.local,sharedGlobal:n.sharedGlobal};
    if(r.action==='status')data={ready:true,enrollmentNeeded:false,...(config.signOut==='portal'?{portalLogoutToken:'portal-only-token'}:{})};
    if(r.action==='session')data=snapshot;
+   if(r.action==='nativeUploadBegin')data={uploadId:'test-upload',chunkBytes:12};
+   if(r.action==='nativeUploadFinish')data={uploadId:r.data.uploadId};
    if(r.action==='logout'&&config.signOut==='offline')throw Error('Network is offline');
    if(r.action==='logout'&&config.signOut==='portal'&&options.headers['X-CSRF-Token']!=='portal-only-token'){
     return {ok:false,json:async()=>({code:'SESSION_EXPIRED',requiresSignIn:true,error:'Editor locked'})};
@@ -75,6 +78,25 @@ if(require.main===module)(async()=>{
  f.dom.window.document.querySelector('[data-tab="nativePeers"]').click();await approve(f,'nativeInvite',{invitation:'PAIR-ONE-USE'});assert.equal($('nativeSensitiveValue').value,'PAIR-ONE-USE');assert.equal($('nativeSensitiveDialog').open,true);
  f.dom.window.document.querySelector('[data-tab="overview"]').click();assert.equal($('nativeSensitiveValue').value,'');assert.equal($('nativeSensitiveDialog').open,false);
  f.dom.window.document.querySelector('[data-tab="nativeRecovery"]').click();await approve(f,'nativeBackup',{backup:'{"encrypted":true}',recoveryKey:'BACKUP-RECOVERY-KEY'});assert.equal($('nativeSensitiveValue').value,'BACKUP-RECOVERY-KEY');$('nativeSensitiveClose').click();assert.equal($('nativeSensitiveValue').value,'');
+ assert.equal($('nativeExpandCapacity').hidden,true);
+ const capacity=await fixture({expand:true}),cap=capacity.$;
+ capacity.dom.window.document.querySelector('[data-tab="nativeRecovery"]').click();
+ assert.equal(cap('nativeExpandCapacity').hidden,false);
+ Object.defineProperty(cap('nativeBackupFile'),'files',{value:[{arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer}]});
+ cap('nativeRecoveryKey').value='fixture-only';
+ cap('nativeExpandCapacity').click();
+ for(let i=0;i<50&&!cap('review').open;i++)await new Promise(resolve=>setTimeout(resolve,5));
+ assert.equal(cap('nativeRecoveryKey').value,'');
+ assert.equal(cap('review').open,true);
+ const request=capacity.calls.filter(r=>r.action==='prepare').at(-1).data.operation;
+ assert.deepEqual(request,{kind:'nativeExpandCapacity',uploadId:'test-upload',recoveryKey:'fixture-only'});
+ assert.equal(capacity.calls.some(r=>r.action==='approve'),false);
+ capacity.setOutput({committed:true,capacityBytes:4194304});
+ cap('approve').click();await tick();await tick();
+ assert.equal(capacity.calls.filter(r=>r.action==='approve').length,1);
+ assert.match(cap('message').textContent,/4 MiB/);
+ assert.equal(capacity.errors.length,0);
+ capacity.dom.window.close();
  f.dom.window.document.querySelector('[data-tab="nativePeers"]').click();f.lose();await approve(f,'nativeInvite',{invitation:'NEVER-REPLAY-OUTPUT'});assert.equal(f.calls.filter(r=>r.action==='nativeOperationStatus').length,1);assert.equal($('nativeSensitiveValue').value,'');assert.match($('message').textContent,/response was lost/);
  f.dom.window.document.querySelector('[data-tab="nativeKeys"]').click();f.setOutput({committed:true,reloginRequired:true});$('nativeNewAdmin').click();
  for(let i=0;i<100&&!$('review').open;i++)await new Promise(r=>setTimeout(r,5));

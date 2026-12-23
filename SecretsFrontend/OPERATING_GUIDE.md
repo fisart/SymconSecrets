@@ -696,7 +696,9 @@ OAuth reservation, dispatch uncertainty, encrypted captured completion and condi
 
 Capacity errors refuse the whole publication. Global deletion history is not silently garbage-collected. Long-lived tombstone compaction and coordinated membership-epoch reset are not implemented. Adding/removing many writer identities or a long change history can therefore reach bounds even if few secrets are currently visible. Plan maintenance with verified recovery material; do not manually truncate model history.
 
-The byte ceiling is min(saved initialization maxPlainBytes, current memory-derived budget). The current formula subtracts allocated PHP memory and an 8 MiB reserve from memory_limit, budgets about one snapshot byte per 24 available bytes, rounds in 16 KiB steps and caps at 4 MiB. It is an execution safety bound, not disk allocation. Proxmox RAM assigned to a VM is not the same measurement. The exact small-ceiling cause and a safe capacity/retention remedy remain unresolved engineering work; no automatic expansion or pruning below the 512-receipt retention policy has been released.
+The byte ceiling is the lower of the approved local ceiling and the current memory-derived budget. The current formula subtracts allocated PHP memory and an 8 MiB reserve from memory_limit, budgets about one snapshot byte per 24 available bytes, rounds in 16 KiB steps and caps at 4 MiB. It is an execution safety bound, not disk allocation. Proxmox RAM assigned to a VM is not the same measurement.
+
+Build 30 adds an explicit [Hermitage Test capacity migration](../.ops/hermitage-test/README.md). The original saved ceiling applies until the administrator verifies a current complete backup and approves the 4 MiB expansion with a fresh passkey. The migration retains history and peer queues. The other installations keep their existing ceilings.
 
 ## 32. Source map, audit remediation and executed evidence
 

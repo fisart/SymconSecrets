@@ -126,6 +126,13 @@ final class SecretsBackendNativeOperations
                 $target=self::machineTarget($state,$op['scope']);if($op['write']&&!$target['writable'])throw new RuntimeException('Received or frozen shared trees permit read-only machine access.');
                 SecretsBackendTree::at($target['node'],$op['path']);$op['treeId']=$target['treeId'];$op['id']=SecretsBackendCodec::uuid();$op['token']=SecretsBackendCodec::b64(random_bytes(32));break;
             case 'nativeMachineRevoke':SecretsBackendNativePeer::exact($op,['kind','id']);if(!isset($state['native']['machines'][$op['id']]))throw new RuntimeException('Unknown machine capability.');break;
+            case 'nativeExpandCapacity':
+                SecretsBackendNativePeer::exact($op,['kind','uploadId','recoveryKey']);
+                $op += $this->store->reviewCapacityExpansion();
+                $bytes = $this->uploads()->read($op['uploadId']);
+                $this->store->verifyOwnBackup(SecretsBackendNativeBackup::decrypt($bytes,$op['recoveryKey'],$op['fromBytes']),$state);
+                $op['backupDigest'] = hash('sha256',$bytes);
+                break;
             case 'nativeCompact':SecretsBackendNativePeer::exact($op,['kind','uploadId','recoveryKey']);$bytes=$this->uploads()->read($op['uploadId']);$material=SecretsBackendNativeBackup::decrypt($bytes,$op['recoveryKey'],$this->store->metadata()['capacityBytes']);$this->store->verifyOwnBackup($material,$state);$op['backupDigest']=hash('sha256',$bytes);break;
             case 'nativeReveal':
                 SecretsBackendNativePeer::exact($op,['kind','treeId','path','revision']);$r=$state['native']['trees'][$op['treeId']]??$state['native']['received'][$op['treeId']]??null;
@@ -302,6 +309,15 @@ final class SecretsBackendNativeOperations
             if($op['treeId']!==$s['native']['globalTreeId'])throw new RuntimeException('Legacy Global identity changed; review again.');
             if(count($s['native']['legacyAccess']??[])>=128&&!isset($s['native']['legacyAccess'][(string)$review['instance']]))throw new RuntimeException('Too many legacy access grants.');
             $s['native']['legacyAccess'][(string)$review['instance']]=$review+['treeId'=>$op['treeId']];
+        }elseif($kind==='nativeExpandCapacity'){
+            $limits = $this->store->reviewCapacityExpansion();
+            if ($limits['fromBytes'] !== $op['fromBytes'] || $limits['toBytes'] !== $op['toBytes']) {
+                throw new RuntimeException('The reviewed capacity changed.');
+            }
+            $bytes = $this->uploads()->read($op['uploadId']);
+            if (!hash_equals($op['backupDigest'],hash('sha256',$bytes))) throw new RuntimeException('The verified backup changed.');
+            $this->store->verifyOwnBackup(SecretsBackendNativeBackup::decrypt($bytes,$op['recoveryKey'],$limits['fromBytes']),$s);
+            $s['native']['approvedCapacityBytes'] = $limits['toBytes'];
         }elseif($kind==='nativeCompact'){
             $bytes=$this->uploads()->read($op['uploadId']);if(!hash_equals($op['backupDigest'],hash('sha256',$bytes)))throw new RuntimeException('The verified backup changed before compaction.');
             $this->store->verifyOwnBackup(SecretsBackendNativeBackup::decrypt($bytes,$op['recoveryKey'],$this->store->metadata()['capacityBytes']),$s);
@@ -393,6 +409,7 @@ final class SecretsBackendNativeOperations
             'nativeProductionCheck'=>['productionChecks'=>SecretsBackendProductionChecks::run($this->store,$this->peer,$validated)],
             'nativeRestore'=>$this->restoreResult($op),
             'nativeCompact'=>$this->compactResult($op),
+            'nativeExpandCapacity'=>$this->capacityResult($op),
             'nativeHardwareProfile'=>$this->hardwareResult($validated['state']['policy']['management']),
             'nativeEffectApply'=>$this->effectResult($op),
             'nativeGlobalReveal'=>$this->conflictResult($validated['state'],$op),
@@ -444,6 +461,13 @@ final class SecretsBackendNativeOperations
         return ['conflictValues'=>true,'fields'=>$fields,'clearAfterSeconds'=>30];
     }
     private function restoreResult(array $op): array { try{$this->uploads()->remove($op['uploadId']);}catch(Throwable $ignored){}return ['restored'=>true,'authorityRestored'=>false]; }
+    private function capacityResult(array $op): array
+    {
+        $capacity = $this->store->metadata()['capacityBytes'];
+        if ($capacity !== $op['toBytes']) throw new RuntimeException('Check the committed capacity and PHP memory before retrying.');
+        try { $this->uploads()->remove($op['uploadId']); } catch (Throwable $ignored) {}
+        return ['capacityBytes'=>$capacity];
+    }
     private function compactResult(array $op): array { $this->store->compactKeys();try{$this->uploads()->remove($op['uploadId']);}catch(Throwable $ignored){}return ['compacted'=>true,'retainedOutcomes'=>512,'oldUnknownOperations'=>'do-not-replay']; }
     private function effectResult(array $op): array { $effect=$this->store->read()['state']['native']['effects'][$op['id']];$capture=$this->store->readCapturedEffect($effect['id'],$effect['requestDigest']);return (new SecretsBackendNativeEffects($this->store))->complete($effect,$capture); }
     private function hardwareResult(array $profile): array { if($this->hardwareApplied!==null)($this->hardwareApplied)($profile);return ['hardwareProfileApplied'=>true,'reloginRequired'=>true]; }
@@ -536,6 +560,10 @@ final class SecretsBackendNativeOperations
         if($op['kind']==='nativeRefresh')$out['effect']='Authorize this exact token-refresh predecessor once. An uncertain non-idempotent response is quarantined and never resent automatically.';
         if($op['kind']==='nativeEffectAbandon')$out['effect']='Keep the uncertainty tombstone, disable automatic refresh and require a newly authorized refresh token. No request is repeated.';
         if($op['kind']==='nativeCompact')$out['retention']='Keep the latest 512 mutation outcomes/audit entries. Old unknown operations must never be replayed automatically. Pending jobs, effects and receiver cursors are kept.';
+        if ($op['kind']==='nativeExpandCapacity') {
+            $out += ['installation'=>'Hermitage Test','fromBytes'=>$op['fromBytes'],'toBytes'=>$op['toBytes'],
+                'effect'=>'Expand only this local vault to 4 MiB. Keep the current credentials, peers, values and history.'];
+        }
         return $out;
     }
     private function legacyLimit(): int { return min(524288,(int)$this->store->metadata()['capacityBytes']); }
