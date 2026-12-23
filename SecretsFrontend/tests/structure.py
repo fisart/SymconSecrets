@@ -39,7 +39,7 @@ for name, expected in baseline.items():
         current=json.loads((root/name).read_text())
         for key in ['build','date']:
             assert type(current.get(key)) is int and current[key] >= original[key], f'Invalid release {key}'
-        assert current['version'] == '5.4.8', 'Unexpected native replacement release version'
+        assert current['version'] == '5.4.9', 'Unexpected native replacement release version'
         release_fields = {'version', 'build', 'date'}
         assert {k:v for k,v in current.items() if k not in release_fields} == {k:v for k,v in original.items() if k not in release_fields}, 'Library identity or compatibility changed'
     elif name in replacement_files:

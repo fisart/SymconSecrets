@@ -2,7 +2,7 @@
   "format": "NativeSECReplacement.1",
   "sourceCommit": "d612e52c772beea3c39f7994a2f354169e451ac1",
   "originalModuleSHA256": "7424da5bc0c7fb8aae689b7e36360538e9205edab8cf9bb3c17c52fb46e0abc6",
-  "adapterSHA256": "555828dedbf5cd7b9c056b98190266b2c518c5f0dd943459f1f80e9e5461043e",
+  "adapterSHA256": "bb0fde2978452c01826ef651e7d3a29c6b41e338026ad5d45ae6b90b8bcb874a",
   "guid": "{7C5A3841-3F7B-4D2A-9E1C-5B6D8F9A0E12}",
   "prefix": "SEC",
   "activation": "No installation changed; switching to this branch replaces all instances of the old module type. A unique ready native backend is selected automatically and pinned.",

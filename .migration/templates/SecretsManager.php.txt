@@ -8,6 +8,7 @@ class SecretsManager extends IPSModuleStrict
         parent::Create();
         $this->RegisterPropertyInteger('NativeBackendInstanceID',0);
         $this->RegisterAttributeString('NativeBackendBinding','');
+        $this->RegisterMessage(0,IPS_KERNELMESSAGE);
         $this->RegisterTimer('NativeBindingRetry',0,'SEC_RetryNativeBinding($_IPS[\'TARGET\']);');
         $this->RegisterPropertyInteger('OperationMode',0);
         $this->RegisterPropertyString('KeyFolderPath','');
@@ -33,9 +34,14 @@ class SecretsManager extends IPSModuleStrict
     private function backend(bool $inspect = true): int
     {
         if(IPS_HasChanges($this->InstanceID))throw new RuntimeException('Apply or discard pending instance settings.',1001);
+        if(IPS_GetKernelRunlevel()!==KR_READY)throw new RuntimeException('Kernel startup is pending.',1004);
         $id=$this->ReadPropertyInteger('NativeBackendInstanceID');if($id===0)$id=$this->discoverBackend();
-        if($id<=0||!IPS_InstanceExists($id)||strtoupper(IPS_GetInstance($id)['ModuleInfo']['ModuleID']??'')!=='{52165EDD-B2C0-40EC-8A59-42A97319B6E2}')throw new RuntimeException('The selected native backend is unavailable.',1003);
+        $instance=$id>0&&IPS_InstanceExists($id)?IPS_GetInstance($id):[];
+        if(strtoupper($instance['ModuleInfo']['ModuleID']??'')!=='{52165EDD-B2C0-40EC-8A59-42A97319B6E2}')throw new RuntimeException('The selected native backend is unavailable.',1003);
         $pin=$this->binding();if($pin!==null&&$pin['backend']!==$id)throw new RuntimeException('The pinned native backend changed.',1005);
+        // Only the backend can authorize emergency reads on a locked, already pinned vault.
+        $status=$instance['InstanceStatus']??0;
+        if($status!==102&&($inspect||$pin===null||$status!==200))throw new RuntimeException('The native backend is not ready.',1004);
         // Bound data calls verify this vault and fresh permissions inside the backend operation.
         // Full metadata is for discovery/diagnostics, never for every application read.
         if(!$inspect&&$pin!==null)return $id;
@@ -51,6 +57,7 @@ class SecretsManager extends IPSModuleStrict
         $pin=$this->binding();if($pin!==null)return $pin['backend'];
         if(!function_exists('SECB_GetNativeInfo'))throw new RuntimeException('Native backend API is unavailable.',1009);
         $ready=[];foreach(IPS_GetInstanceListByModuleID('{52165EDD-B2C0-40EC-8A59-42A97319B6E2}')as$id){
+            if(!IPS_InstanceExists($id)||(IPS_GetInstance($id)['InstanceStatus']??0)!==102)continue;
             try{if(IPS_HasChanges($id))continue;$info=json_decode(SECB_GetNativeInfo((int)$id),true,32,JSON_THROW_ON_ERROR);if(($info['initialized']??false)&&($info['ready']??false))$ready[]=(int)$id;}catch(Throwable $ignored){}
         }
         if(!$ready)throw new RuntimeException('No ready native backend; automatic retry is pending.',1006);
@@ -73,6 +80,12 @@ class SecretsManager extends IPSModuleStrict
         $last=json_decode($this->GetBuffer('LegacyAPILastFailure'),true);if(is_array($last))$out['lastFailure']=$last;
         return json_encode($out,JSON_THROW_ON_ERROR);
     }
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data): void
+    {
+        if($SenderID!==0||$Message!==IPS_KERNELMESSAGE||($Data[0]??null)!==KR_READY)return;
+        if($this->GetBuffer('NativeBindingPending')==='1'&&IPS_GetKernelRunlevel()===KR_READY)
+            $this->SetTimerInterval('NativeBindingRetry',250);
+    }
     public function RetryNativeBinding(): void { $this->applyNativeBinding(); }
     public function ApplyChanges(): void
     {
@@ -80,6 +93,14 @@ class SecretsManager extends IPSModuleStrict
     }
     private function applyNativeBinding(): void
     {
+        // The backend ID can exist before its PHP interface. A missed kernel event must not strand the binding.
+        if(IPS_GetKernelRunlevel()!==KR_READY){
+            $this->SetBuffer('NativeBindingPending','1');
+            $this->SetTimerInterval('NativeBindingRetry',1000);
+            $this->SetStatus(200);
+            return;
+        }
+        $this->SetBuffer('NativeBindingPending','');
         $this->SetTimerInterval('NativeBindingRetry',0);
         try{
             // Automatic binding lives in an attribute; never change/apply our own properties recursively.
