@@ -84,6 +84,11 @@ input[spellcheck=false] {font-family:ui-monospace,SFMono-Regular,Consolas,monosp
 .step {font-size:10px;text-transform:uppercase;letter-spacing:.14em;color:var(--accent);font-weight:750;margin-bottom:12px}
 .secret {background:var(--soft);padding:20px;border:1px solid var(--line);border-radius:11px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .tree {max-height:620px;overflow:auto;padding:8px}
+#browserSourceList label {display:flex;align-items:center;gap:10px;min-height:44px;padding:7px 9px;cursor:pointer;border-bottom:1px solid var(--line);border-radius:7px}
+#browserSourceList label:hover,#browserSourceList label:has(input:checked) {background:var(--soft);color:var(--accent)}
+#browserSourceList label:has(input:checked) {box-shadow:inset 3px 0 var(--accent)}
+#browserSourceList input {flex:0 0 18px;width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:var(--accent);cursor:pointer}
+#browserSourceList label span {min-width:0;overflow-wrap:anywhere;line-height:1.45}
 .tree button {display:block;width:100%;border:0;border-radius:7px;padding:12px;text-align:left;border-bottom:1px solid var(--line);font-weight:400;font-size:13px}
 .tree button.selected, .tree button[aria-pressed="true"], .tree button[aria-current="location"] {background:var(--soft);color:var(--accent)}
 .browserBreadcrumb {display:flex;flex-wrap:wrap;align-items:center;gap:4px}.browserBreadcrumb button {border:0;padding:5px 8px;font-weight:600}.browserBreadcrumb span {color:var(--muted)}.browserItemIcon {display:inline-block;width:30px;font-size:18px;vertical-align:middle}.browserItemKind {float:right;color:var(--muted);font-size:11px}.browserInlineValue {display:block;margin:5px 0 0 30px;color:var(--ink);font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap;cursor:pointer}
@@ -520,7 +525,7 @@ function renderBrowserPicker(){
    browserPickerSelection=browserPickerSelection.filter(item=>item.scope!==scope||!samePath(item.path,row.path));
    if(input.checked)browserPickerSelection.push(entry);renderBrowserPicker();
   });
-  label.append(input,document.createTextNode(' '+referenceLabel(entry)+' · '+row.type));
+  const caption=document.createElement('span');caption.textContent=referenceLabel(entry)+' · '+row.type;label.append(input,caption);
   const item=document.createElement('div');item.append(label);list.append(item);
  }
  $('browserSourceHelp').textContent=(rows.length>200?'Filter to narrow the first 200 matches. ':'')+(browserPickerMode==='duplicates'?browserPickerSelection.length+' selected destinations. Each is replaced after review.':'Values stay masked.');
