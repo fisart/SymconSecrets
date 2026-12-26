@@ -65,7 +65,7 @@ trait SecretsBackendNativeRuntime
         // Buffer diagnostics do not contain envelopes, tokens, secrets or exception text.
         try{$this->SetBuffer('PeerIncomingActive',SecretsBackendCodec::json($row));}catch(Throwable $ignored){}
         try{$reply=$this->receiveNativePeerRequest($EnvelopeJSON);$row['outcome']='response';return $reply;}
-        catch(Throwable $e){$row['outcome']='refused';throw $e;}
+        catch(Throwable $e){$row['outcome']='refused';$row['source']=basename($e->getFile()).':'.$e->getLine();throw $e;}
         finally{
             $row['elapsedMs']=min(86400000,max(0,(int)round(1000*(microtime(true)-$started))));
             try{$rows=json_decode($this->GetBuffer('PeerIncomingTimings'),true);$rows=is_array($rows)?$rows:[];$rows[]=$row;$this->SetBuffer('PeerIncomingTimings',SecretsBackendCodec::json(array_slice($rows,-16)));$active=json_decode($this->GetBuffer('PeerIncomingActive'),true);if(($active['id']??null)===$row['id'])$this->SetBuffer('PeerIncomingActive','');}catch(Throwable $ignored){}
