@@ -3,9 +3,9 @@
   "author": "Artur Fischer",
   "name": "Secrets Manager",
   "url": "https://github.com/fisart/SymconSecrets",
-  "version": "5.4.12",
-  "build": 34,
-  "date": 1798306844,
+  "version": "5.4.13",
+  "build": 35,
+  "date": 1798308268,
   "compatibility": {
     "version": "5.0"
   }
