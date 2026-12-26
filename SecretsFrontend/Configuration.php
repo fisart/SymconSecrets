@@ -23,7 +23,9 @@ final class SecretsFrontendConfiguration
     /** Server-selected bounds for encrypted native peer envelopes; browser requests stay at 64 KiB. */
     public static function decodeBounded(string $json, int $limit, int $depth = 32): array
     {
-        if ($limit < 1 || $limit > 13 * 1024 * 1024 || strlen($json) > $limit) throw new InvalidArgumentException('JSON exceeds its selected size limit.');
+        // Largest internal input is an 8 MiB vault's encrypted backup plus framing.
+        // Individual callers still enforce their own smaller limits, including 64 KiB for decode().
+        if ($limit < 1 || $limit > 3 * 8388608 + 32768 || strlen($json) > $limit) throw new InvalidArgumentException('JSON exceeds its selected size limit.');
         $value = json_decode($json, true, $depth, JSON_THROW_ON_ERROR);
         $offset = 0;
         self::scan($json, $offset);
