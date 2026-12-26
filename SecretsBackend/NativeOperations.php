@@ -561,8 +561,8 @@ final class SecretsBackendNativeOperations
         if($op['kind']==='nativeEffectAbandon')$out['effect']='Keep the uncertainty tombstone, disable automatic refresh and require a newly authorized refresh token. No request is repeated.';
         if($op['kind']==='nativeCompact')$out['retention']='Keep the latest 512 mutation outcomes/audit entries. Old unknown operations must never be replayed automatically. Pending jobs, effects and receiver cursors are kept.';
         if ($op['kind']==='nativeExpandCapacity') {
-            $out += ['installation'=>'Hermitage Test','fromBytes'=>$op['fromBytes'],'toBytes'=>$op['toBytes'],
-                'effect'=>'Expand only this local vault to 4 MiB. Keep the current credentials, peers, values and history.'];
+            $out += ['installation'=>IPS_GetName(0),'fromBytes'=>$op['fromBytes'],'toBytes'=>$op['toBytes'],
+                'effect'=>'Expand only this local vault to '.intdiv($op['toBytes'],1048576).' MiB. Keep the current credentials, peers, values and history.'];
         }
         return $out;
     }

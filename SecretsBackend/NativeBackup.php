@@ -82,7 +82,7 @@ final class SecretsBackendNativeUploads
     public function chunk(string $id,int $index,string $encoded): array
     {
         $r=$this->record($id);$bytes=SecretsBackendCodec::unb64($encoded);
-        if($r['finished']||$index!==$r['next']||strlen($bytes)>32768||$r['received']+strlen($bytes)>$r['length']||$index>512)throw new RuntimeException('Upload chunk is out of order or oversized.');
+        if($r['finished']||$index!==$r['next']||strlen($bytes)>32768||$r['received']+strlen($bytes)>$r['length']||$index>768)throw new RuntimeException('Upload chunk is out of order or oversized.');
         $file=$this->store->stagingDirectory().'/up-'.$id.'-'.$index;
         if(is_file($file)){if(!hash_equals(hash('sha256',SecretsBackendNativePlatform::readPrivate($file,32768)),hash('sha256',$bytes)))throw new RuntimeException('Conflicting repeated upload chunk.');}
         else SecretsBackendNativePlatform::writeNew($file,$bytes);

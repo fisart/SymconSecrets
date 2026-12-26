@@ -79,7 +79,7 @@ final class SecretsBackendNativePlatform
         foreach (['json_encode','json_decode','random_bytes','hash','hash_hmac','hash_equals','openssl_encrypt','openssl_decrypt','fopen','fwrite','fflush','fsync','flock','rename','mkdir','chmod','unlink','realpath','sodium_crypto_sign_keypair','sodium_crypto_sign_detached','sodium_crypto_sign_verify_detached','sodium_crypto_box_keypair','sodium_crypto_box_seal','sodium_crypto_box_seal_open'] as $fn) if (!function_exists($fn)) $missing[] = $fn;
         if (function_exists('openssl_get_cipher_methods') && !in_array('aes-256-gcm', openssl_get_cipher_methods(), true)) $missing[] = 'AES-256-GCM';
         return ['php' => PHP_VERSION, 'platform' => PHP_OS_FAMILY, 'architectureBits' => PHP_INT_SIZE * 8,
-            'missing' => $missing, 'maxPlainBytes' => self::budget(), 'windowsACLConfirmationRequired' => PHP_OS_FAMILY === 'Windows',
+            'missing' => $missing, 'maxPlainBytes' => min(4 * 1024 * 1024, self::budget()), 'windowsACLConfirmationRequired' => PHP_OS_FAMILY === 'Windows',
             'directorySync' => PHP_OS_FAMILY === 'Windows' ? 'not-provided-by-php-profile' : 'verified-during-initialization'];
     }
     public static function budget(): int
@@ -88,7 +88,7 @@ final class SecretsBackendNativePlatform
         if ($raw !== '' && $raw !== '-1') { $unit = strtolower(substr($raw, -1)); $limit = (int)$raw * match ($unit) { 'g' => 1073741824, 'm' => 1048576, 'k' => 1024, default => 1 }; }
         $available = $limit - memory_get_usage(true) - 8 * 1024 * 1024;
         if ($available < 2 * 1024 * 1024) throw new RuntimeException('Insufficient free PHP memory for a bounded encrypted vault.');
-        return min(4 * 1024 * 1024, max(65536, intdiv($available, 24 * 16384) * 16384));
+        return min(8 * 1024 * 1024, max(65536, intdiv($available, 24 * 16384) * 16384));
     }
     public static function makePrivate(string $path): void
     {

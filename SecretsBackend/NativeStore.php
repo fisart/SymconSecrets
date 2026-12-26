@@ -37,9 +37,15 @@ final class SecretsBackendNativeStore implements SecretsBackendStorage
         if (!is_string($mac) || !hash_equals($this->mac('identity', $id), $mac) || ($id['format'] ?? '') !== 'SECB.Native.1'
             || !preg_match('/^[a-f0-9-]{36}$/D', $id['deploymentId'] ?? '') || !is_int($id['maxPlainBytes'] ?? null)
             || $id['maxPlainBytes'] < 65536 || $id['maxPlainBytes'] > 4 * 1024 * 1024) throw new RuntimeException('Native identity authentication failed.');
+        $this->identity = $id;
+        // Only the authenticated Heartbeat vault on its 64M Symcon runtime.
+        // PHP restores the request limit at shutdown. Never lower a larger limit.
+        if ($this->isHeartbeat() && strtolower(trim((string)ini_get('memory_limit'))) === '64m'
+            && function_exists('ini_set')) {
+            ini_set('memory_limit', '256M');
+        }
         $this->runtimeLimit = SecretsBackendNativePlatform::budget();
         $this->effectiveLimit = min($id['maxPlainBytes'], $this->runtimeLimit);
-        $this->identity = $id;
     }
     public static function canonical($value): string
     {
@@ -135,21 +141,33 @@ final class SecretsBackendNativeStore implements SecretsBackendStorage
         $binding = $this->identity['binding'];
         return ($binding['backend'] ?? null) === 18262 && ($binding['frontend'] ?? null) === 50365;
     }
+    private function isHeartbeat(): bool
+    {
+        $b = $this->identity['binding'];
+        return ($b['backend'] ?? null) === 39686 && ($b['frontend'] ?? null) === 50093
+            && $this->identity['deploymentId'] === 'ad627eaa-7348-4063-976a-60b93df3a385';
+    }
+    private function expansionTarget(): int
+    {
+        if ($this->isHeartbeat()) return 8388608;
+        return $this->isTestVault() && function_exists('IPS_GetName') && IPS_GetName(0) === 'Test System Hermitage'
+            ? self::EXPANDED_BYTES : 0;
+    }
     private function canExpand(): bool
     {
-        return $this->isTestVault() && $this->identity['maxPlainBytes'] < self::EXPANDED_BYTES
-            && !isset($this->frame['state']['native']['approvedCapacityBytes'])
-            && function_exists('IPS_GetName') && IPS_GetName(0) === 'Test System Hermitage';
+        return $this->identity['maxPlainBytes'] < $this->expansionTarget()
+            && !isset($this->frame['state']['native']['approvedCapacityBytes']);
     }
     public function reviewCapacityExpansion(): array
     {
         return $this->locked(function (): array {
             $this->active();
-            if (!$this->canExpand()) throw new RuntimeException('Only the unexpanded Hermitage Test vault is eligible.');
-            if (min($this->runtimeLimit, SecretsBackendNativePlatform::budget()) < self::EXPANDED_BYTES) {
-                throw new RuntimeException('Hermitage Test needs a full 4 MiB PHP storage budget before approval.');
+            if (!$this->canExpand()) throw new RuntimeException('This vault is not eligible for expansion.');
+            $target = $this->expansionTarget();
+            if (min($this->runtimeLimit, SecretsBackendNativePlatform::budget()) < $target) {
+                throw new RuntimeException('Insufficient PHP memory for the requested expansion.');
             }
-            return ['fromBytes'=>$this->identity['maxPlainBytes'], 'toBytes'=>self::EXPANDED_BYTES];
+            return ['fromBytes'=>$this->identity['maxPlainBytes'], 'toBytes'=>$target];
         });
     }
     private function trip(string $point): void { if ($this->fault !== null) ($this->fault)($point); }
@@ -170,7 +188,7 @@ final class SecretsBackendNativeStore implements SecretsBackendStorage
             || !is_int($marker['length'] ?? null)) throw new RuntimeException('Highest native commit marker is corrupt; older permissions are not substituted.');
         // Read the new ceiling only from the authenticated local commit. Old markers retain their original bound.
         $approved = $marker['approvedCapacityBytes'] ?? null;
-        if ($approved !== null && (!$this->isTestVault() || $approved !== self::EXPANDED_BYTES)) {
+        if ($approved !== null && !(($this->isTestVault() && $approved === self::EXPANDED_BYTES) || ($this->isHeartbeat() && $approved === 8388608))) {
             throw new RuntimeException('Invalid native capacity approval.');
         }
         $this->effectiveLimit = min($approved ?? $this->identity['maxPlainBytes'], $this->runtimeLimit);
@@ -199,6 +217,7 @@ final class SecretsBackendNativeStore implements SecretsBackendStorage
     private function save(): void
     {
         $this->assertRuntimeSource();
+        $this->expire();
         $this->frame['sequence'] = SecretsBackendCodec::increment($this->frame['sequence']);
         $this->frame['previous'] = $this->markerDigest !== '' ? $this->markerDigest : str_repeat('0', 64);
         $approved = $this->frame['state']['native']['approvedCapacityBytes'] ?? null;
@@ -364,7 +383,7 @@ final class SecretsBackendNativeStore implements SecretsBackendStorage
             $state = $mutate($this->frame['state']);
             $capacity = $state['native']['approvedCapacityBytes'] ?? null;
             if ($capacity !== ($this->frame['state']['native']['approvedCapacityBytes'] ?? null)) {
-                if (($audit['action'] ?? '') !== 'nativeExpandCapacity' || $capacity !== self::EXPANDED_BYTES) {
+                if (($audit['action'] ?? '') !== 'nativeExpandCapacity' || $capacity !== $this->expansionTarget()) {
                     throw new RuntimeException('Capacity changes require the dedicated migration.');
                 }
                 $this->reviewCapacityExpansion();
