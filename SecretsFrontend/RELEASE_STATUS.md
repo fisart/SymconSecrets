@@ -1,8 +1,17 @@
 # Native Secrets — current release status
 
-Current branch release **5.4.6 build 25** on **migration/legacy-sec-replacement**. This is the native-only replacement preserving the original module GUID, SEC prefix and installed instance IDs.
+Current branch release **5.4.16 build 38** on **migration/legacy-sec-replacement**. This is the native-only replacement preserving the original module GUID, SEC prefix and installed instance IDs.
 
 The native vault is in production use. Supplied four-node reports record completed setup; the later Heartbeat Overview reports Production system, Vault ready, three synchronized connections and full Magic access. Production labels derive from the saved local unfrozen application-write grant, not audit certification. Production121, Heartbeat and Test Hermitage migration were owner-confirmed. Hermitage's native participation is observed; its final unchanged-SEC application acceptance is not separately recorded.
+
+## Build 38 · 26 December 2026
+
+This documentation release covers the behavior through 5.4.15 build 37. See [chapters 6, 16 and 26](OPERATING_GUIDE.md) for selecting a source, checking vault capacity and diagnosing mismatches.
+
+- Build 37 places an 18 px control to the left of each masked source path. The whole row is selectable and at least 44 px tall. The selected row is highlighted.
+- Build 36 warns before passkey approval when named source and destination fields differ. Intentional aliases remain possible. Check the complete path even when names match.
+- Builds 32–35 added approved 8 MiB expansion across the four installations. Build 34 fixed rejection of peer and backup decoder bounds. All four local approvals were verified on 26 December. At full capacity, 6 MiB is available for ordinary writes and 2 MiB is reserved.
+- The reference review tests cover matching and mixed field names. Source and duplicate selection passed at 320, 568 and 1200 px. These tests cover the controls, not a full recovery exercise.
 
 ## Build 25: secret references
 
@@ -44,7 +53,7 @@ For the earlier pinned build-16 runtime commit, hosted runs [frontend/backend](h
 
 ## Open work and qualification
 
-1. Explain Heartbeat's 592 KiB byte ceiling versus other installations and fix safe small-vault capacity/retention handling. Current compaction keeps 512 receipts, so 157 outcomes will not be pruned by count. No capacity expansion or automatic cleanup change is included in this documentation update.
+1. Monitor outcome retention separately from byte capacity. Compaction keeps up to 512 receipts and requires verified recovery material.
 2. Record per-installation automated production checks and critical SEC/native/HTML consumer tests.
 3. Restore a separately saved encrypted backup/key on an isolated installation and record fresh Magic login during primary unavailability.
 4. Perform physical-key/provider-specific acceptance only where those optional features are used; close the final audit with exact-version evidence.

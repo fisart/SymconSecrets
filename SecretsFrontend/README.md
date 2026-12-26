@@ -1,5 +1,9 @@
 # Secrets administration
 
+## Build 38 · 26 December 2026
+
+This documentation release covers the behavior through 5.4.15 build 37. See [chapters 6, 16 and 26](OPERATING_GUIDE.md) for selecting a source, checking vault capacity and diagnosing mismatches.
+
 The native **SecretsFrontend (SECF)** and **SecretsBackend (SECB)** provide passkey administration, encrypted local storage, one shared writable Global namespace, private Local values, peer/Magic routes, emergency Global reads and independent recovery material. The supported installed branch is **migration/legacy-sec-replacement**. It preserves original SEC module identity/instance IDs through the native-only adapter; retired master/slave transport and old credential administration do not run in parallel on this branch.
 
 Start with the [operating and recovery manual](OPERATING_GUIDE.md). It covers all tabs, initial setup, production permissions, Mailbox, primary/Magic access, monitoring, backup/restore, configuration backup, migration, limits, troubleshooting and the current parameter/child-variable inventory. [Current release status](RELEASE_STATUS.md) distinguishes shipped code, owner-supplied deployment observations, executed CI and outstanding acceptance. Older checkpoint files are historical.

@@ -16,8 +16,8 @@ Values, permissions, audit, outcomes and pending jobs publish in one snapshot.
 This supplies local integrity/recovery, not independent rollback detection.
 
 Capabilities are detected in supplied PHP. Defaults use dedicated private folders
-under `IPS_GetKernelDir()`. Capacity adapts to free memory and is capped at 4 MiB
-per complete plaintext snapshot. Ordinary changes leave 25% capacity reserved for
+under `IPS_GetKernelDir()`. Capacity adapts to free memory. Initialization allows up to 4 MiB. The four eligible vaults can approve up to 8 MiB
+per complete plaintext snapshot. See [capacity and recovery](../SecretsFrontend/OPERATING_GUIDE.md) chapters 16 and 31. Ordinary changes leave 25% capacity reserved for
 recovery/revocation/backup. There are at most 32 peers, 128 queued delivery jobs,
 128 machine grants, 32 providers, 128 retained effects and 512 transient records.
 Ordinary retained outcomes stop at 3500; recovery actions have a reserved limit

@@ -1,3 +1,5 @@
+> Historical 4 MiB procedure for build 30. For the current 8 MiB workflow use [chapter 16](../../SecretsFrontend/OPERATING_GUIDE.md). Do not repeat the old PHP configuration change on an expanded installation.
+
 # Hermitage Test vault expansion
 
 Portal and the three other vaults require no change. This procedure targets

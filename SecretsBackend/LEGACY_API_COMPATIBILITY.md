@@ -1,5 +1,9 @@
 # SEC API compatibility — native-only replacement branch
 
+## Reading linked fields
+
+GetSecret resolves references inside Symcon. The caller receives the resolved record, including its original destination keys. A PW key pointing at URL therefore supplies the URL. For a suspected error, inspect the masked source in Secrets and compare successful nonempty fields inside Symcon. Check GetLegacyAPIStatus after a failed read. Keep values, hashes and entire records out of logs.
+
 This branch preserves the original SEC module identity and instance IDs while replacing its executable implementation with the native backend adapter. Application calls never use old storage or keys, old login and master/slave synchronization remain disabled, and no fallback exists. Import old vault is separately available as a native-administrator-approved read of retained encrypted pre-switch data; Local secrets only is the browser default. The old manager does not execute, and its stored data and keys are never updated. Native APIs remain available in parallel. No live Symcon installation has been switched by preparing this branch.
 
 A unique ready backend is detected automatically and pinned by instance and vault identity without changing the instance's selection property. If it is still recovering during module update/startup, binding retries every five seconds and API calls resume when it becomes ready. Multiple ready backends require selection by name. Local application reads are enabled by default; explicit native revocations remain effective. Writes remain frozen until approved for the native backend, with separate bulk permission. There is no mode choice or old-instance read grant. Saved old properties have no authority. `SEC_GetReplacementInfo($existingID)` reports the native-only engine and selected backend; `SECB_GetLegacyAPIStatus($backendID)` diagnoses native application access.

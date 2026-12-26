@@ -1,5 +1,13 @@
 # Background Global synchronization checks
 
+### A password is wrong or unavailable
+
+Check the selected destination's type and complete source path first. A reference to URL can resolve successfully while returning the wrong kind of string. If PW is absent, check spelling, scope, read permission, pending changes and conflicts. Refresh after peer verification. A failed application read alone does not establish deletion. Compare both nonempty fields locally without revealing or logging them.
+
+### Incoming checks refused after expansion
+
+In builds before 34, the JSON decoder rejected a requested peer limit above 13 MiB even for a tiny HEALTH message. An 8 MiB vault requests 16 MiB plus 64 KiB for peer envelopes. Build 34 corrected the server bounds for peers and encrypted backups. The browser JSON limit remains 64 KiB. Check the receiving installation's build and refusal source, update through Module Control and verify fresh HEALTH, MESH_STATUS and SYNC results. A generic HTTP 403 can also have other causes. Keep authentication and certificate checks enabled.
+
 Current native-only replacement on migration/legacy-sec-replacement (runtime baseline 5.4.6 build 16). These are authenticated observations of
 trusted peers, not remote host attestation or proof that an unreachable platform
 is offline. Actual deployment checks remain separate from automated tests.

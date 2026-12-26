@@ -1,3 +1,11 @@
+# SymconSecrets 5.4.16 · build 38
+
+**Deutsch:** Für die aktuelle native Version auf `migration/legacy-sec-replacement` gilt das [Betriebshandbuch](SecretsFrontend/OPERATING_GUIDE.md). Kapitel 6 erklärt Referenzen, Kapitel 16 die Tresorgröße und Kapitel 26 die Fehlersuche. Bei **PW** die vollständige Quelle prüfen. **URL** liefert eine Adresse. Die unten beschriebene Master/Slave-Version ist historisch.
+
+**English:** Use the [native operating guide](SecretsFrontend/OPERATING_GUIDE.md) and [release notes](SecretsFrontend/RELEASE_STATUS.md). The older master/slave instructions below are retained for migration history only.
+
+---
+
 # 🔐 SymconSecrets – Dokumentation (V 3.0)
 
 ## 1. Warum benötigt man dieses Modul in IP-Symcon?

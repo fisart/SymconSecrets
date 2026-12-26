@@ -1,5 +1,9 @@
 # One shared Global vault
 
+## Reference checks
+
+Global links target Global entries by identity. Every peer can agree on a link to the wrong field. Check the destination's **Reference to** path in Secrets before changing the source. See [the operating guide](OPERATING_GUIDE.md), chapters 6 and 26.
+
 Implemented for development on `feature/secrets-frontend`. Automated tests are
 not live deployment qualification or independent security acceptance.
 

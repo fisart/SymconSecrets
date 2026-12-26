@@ -1,6 +1,6 @@
 # Secrets administration — operating and recovery manual
 
-Reviewed 8 November 2026. Current release: SymconSecrets 5.4.6 build 20 on migration/legacy-sec-replacement. The earlier documented runtime baseline is build 16, 051f61a635fd4cc6fbb95a21f4f1e97d128ede15. Implemented behavior, supplied deployment observations and remaining acceptance are distinguished explicitly.
+Updated 26 December 2026 for SymconSecrets 5.4.15 build 37 on migration/legacy-sec-replacement. Build 38 updates documentation.
 
 ## Contents
 
@@ -40,7 +40,7 @@ Reviewed 8 November 2026. Current release: SymconSecrets 5.4.6 build 20 on migra
 
 ## 1. Purpose, release and installation evidence
 
-This guide documents **SymconSecrets 5.4.6, build 16**, runtime source `051f61a635fd4cc6fbb95a21f4f1e97d128ede15` on **migration/legacy-sec-replacement**, reviewed 7 November 2026. The native vault is in production use; a production label is not an independent security-acceptance certificate. Subsequent documentation-only changes do not alter this pinned runtime baseline.
+The instructions cover the native production branch through build 37 (5346038cfb96e16ef2fd5f0ca80f3193e95eb90e). Earlier acceptance results apply to the builds identified in chapter 32. Check the locally installed build before relying on a new control.
 
 Connected installations share one writable **Global** set. Every member can edit it; there is no Global master/slave hierarchy. **Local** remains private. Concurrent changes are preserved for explicit resolution. Peer synchronization is asynchronous: matching background observations do not promise the latest value during an outage.
 
@@ -145,6 +145,17 @@ Symcon resolves each application read from one vault snapshot. Existing SEC read
 Update all Global participants to build 25 or newer before creating Global references. An installation waits for authenticated support from every mesh participant it needs to reach. If the editor is still waiting, let the normal background checks complete and verify that the expected peers are connected. Assigning the first stable ID to a Global source also needs peer support, even when the destination is Local.
 
 Encrypted backups retain references. Restore-values checks the graph before applying it. A Local recovery copy remaps both Global and Local source identities into that copy. Older versions cannot interpret the new Global format or typed backups with references. Use a verified pre-reference backup if a downgrade is required.
+
+### Check a password reference before approval
+
+For a single maintained password, keep **PW** under the original record. In the record used by the application, select **PW → Set value or reference → Type → Reference → Choose source…**. For a missing field use **New secret**, name it **PW** and choose **Reference**. Choosing **String** stores an independent value.
+
+1. Filter for the source record. In build 37 the small control sits immediately to the left of its path. Tap anywhere on the row. Check that the highlighted path ends in **PW**, then press **Select**.
+2. Choose **Save**. Read the direction in the review. The destination reads from the source. A path ending in **URL** would supply an address even if the destination is named **PW**.
+3. Since build 36, a warning lists each differently named destination when linking named fields, including **Replace duplicates with references**. Cancel and reselect a mistaken source. Different names can be intentional, so approval is still possible. Equal names in different folders can also be wrong. Check the full path, even without a warning. Array indices and the root have no field name to compare.
+4. Confirm with the passkey. Reopen the destination and check **Reference to** and **Open source** with values hidden. To correct a link, edit the destination again. Editing the source changes what every dependent reads.
+
+Symcon resolves the source on each new read. A running script may retain a value it already read. A remote installation needs the synchronized change first. **Verified in sync** means Global data agrees. All peers can agree on an unintended target. Check the actual field through the authorized application after synchronization. Compare only successful, nonempty reads inside Symcon and report only the result. An empty fallback or missing field is inconclusive. Never paste either password into diagnostics.
 
 ## 7. Sign-in, sessions and approvals
 
@@ -320,7 +331,14 @@ Overview joins current connection, synchronization, route, Magic, conflict, sour
 
 **Vault storage** is the serialized complete encrypted-state payload budget, not Proxmox disk use or the count/size of password values alone. It includes values, causal synchronization state, identities/permissions, operation receipts/audit, queued work and temporary session/diagnostic state. Limits depend on PHP's execution-memory budget and the ceiling saved at initialization. The Overview does not yet provide an exact per-component byte breakdown.
 
-The supplied Heartbeat page showed **302 of 592 KiB (52%) and 157 retained operations**. Earlier other installations used a 4096 KiB ceiling; 302 KiB would be about 8% against that ceiling. Heartbeat runs on Proxmox, but that alone does not establish PHP's limit or the saved ceiling. The exact cause of the small capacity and its safe adjustment remain open work; no VM/router/storage setting is prescribed by this percentage.
+### Verify or expand a vault
+
+On 26 December 2026 the committed capacity was checked on all four installations. Each had **8 MiB (8,388,608 bytes)** approved. At the full runtime budget, ordinary writes can use **6 MiB** and **2 MiB** are reserved for maintenance and recovery. Overview expresses use against the ordinary write budget. The early warning, urgent warning and write boundary correspond to 60%, 70% and 75% of total capacity. The historical Heartbeat reading of 302 of 592 KiB with 157 retained operations predates expansion.
+
+1. Check **Overview → Vault storage** on each installation. An 8 MiB vault already at its approved size needs no further expansion. Capacity is local and does not propagate through Global synchronization.
+2. For an eligible smaller vault, open **Encrypted backup → Approve and download encrypted backup**. Keep the complete file and the separate recovery key in different secure locations.
+3. On that same installation select the current backup file, enter its key and choose **Verify backup and expand this vault**. Check the installation and the proposed size, then confirm with a fresh passkey. If the backup is outdated, make a new one. Expansion retains the existing values, history and peer queues. Restore and compaction are separate operations.
+4. Check the new capacity, conflicts and pending deliveries. Allow fresh background checks on both sides. Four installations have six pairs and twelve directions. If a mismatch persists, inspect delivery errors before repeating setup or editing secrets again.
 
 Retained operations are completed request outcomes used for deduplication and lost-result lookup, with audit/head metadata. Sign-ins and approved actions can add records; 157 does not mean 157 waiting jobs or secret edits. These records are local and need not match other installations. Ordinary healthy metadata/secret reads and background health checks do not create mutation outcomes.
 
@@ -519,6 +537,14 @@ Current maintenance boundaries: ordinary retained operations stop at 3500; maint
 
 ## 26. Troubleshooting by symptom
 
+### A password is wrong or unavailable
+
+Check the selected destination's type and complete source path first. A reference to URL can resolve successfully while returning the wrong kind of string. If PW is absent, check spelling, scope, read permission, pending changes and conflicts. Refresh after peer verification. A failed application read alone does not establish deletion. Compare both nonempty fields locally without revealing or logging them.
+
+### Incoming checks refused after expansion
+
+In builds before 34, the JSON decoder rejected a requested peer limit above 13 MiB even for a tiny HEALTH message. An 8 MiB vault requests 16 MiB plus 64 KiB for peer envelopes. Build 34 corrected the server bounds for peers and encrypted backups. The browser JSON limit remains 64 KiB. Check the receiving installation's build and refusal source, update through Module Control and verify fresh HEALTH, MESH_STATUS and SYNC results. A generic HTTP 403 can also have other causes. Keep authentication and certificate checks enabled.
+
 | Symptom | Meaning / next action |
 | --- | --- |
 | Step 1 says the trusted HTTPS address is invalid | Include https:// and the correct public port. Paste the complete public Symcon URL; review the normalized address. Do not use an uncertified IP. |
@@ -673,7 +699,7 @@ OAuth reservation, dispatch uncertainty, encrypted captured completion and condi
 
 | Limit in the reviewed implementation | Value / consequence |
 | --- | --- |
-| Complete native plaintext snapshot | Memory-adaptive, capped at 4 MiB; actual configured capacity is shown by the wizard/status. |
+| Complete native plaintext snapshot | Memory-adaptive, initially up to 4 MiB and up to 8 MiB after eligible approval; actual configured capacity is shown by the wizard/status. |
 | Ordinary publication reserve | 25% reserved for recovery, revocation and backup-related work. |
 | Peers per vault | 32. |
 | Queued delivery jobs | 128; full outbox blocks shared publication before partial commit. |
@@ -696,13 +722,13 @@ OAuth reservation, dispatch uncertainty, encrypted captured completion and condi
 
 Capacity errors refuse the whole publication. Global deletion history is not silently garbage-collected. Long-lived tombstone compaction and coordinated membership-epoch reset are not implemented. Adding/removing many writer identities or a long change history can therefore reach bounds even if few secrets are currently visible. Plan maintenance with verified recovery material; do not manually truncate model history.
 
-The byte ceiling is the lower of the approved local ceiling and the current memory-derived budget. The current formula subtracts allocated PHP memory and an 8 MiB reserve from memory_limit, budgets about one snapshot byte per 24 available bytes, rounds in 16 KiB steps and caps at 4 MiB. It is an execution safety bound, not disk allocation. Proxmox RAM assigned to a VM is not the same measurement.
+The effective ceiling is the lower of the saved or approved capacity and the current PHP budget. Symcon subtracts allocated PHP memory and an 8 MiB margin, divides by 24 and rounds down in 16 KiB steps. The runtime cap is 8 MiB. The four recognized vault identities can request 256 MiB for a vault request on their 64M or 128M runtimes. The budget is checked again before expansion. Host memory alone does not establish eligibility.
 
-Build 30 adds an explicit [Hermitage Test capacity migration](../.ops/hermitage-test/README.md). The original saved ceiling applies until the administrator verifies a current complete backup and approves the 4 MiB expansion with a fresh passkey. The migration retains history and peer queues. The other installations keep their existing ceilings.
+Build 30 supported a 4 MiB migration on Hermitage Test. Builds 32–35 added the 8 MiB path for the four bound vaults, including the previously expanded Test vault. New vaults still initialize at up to 4 MiB. See chapter 16.
 
 ## 32. Source map, audit remediation and executed evidence
 
-The source manifest pins `051f61a635fd4cc6fbb95a21f4f1e97d128ede15` on migration/legacy-sec-replacement, **5.4.6 build 16**, with byte/hash/Git-blob proofs and a Create-only synthetic inventory (8 frontend properties / 9 variables; 15 backend properties / 12 variables). It stores public source evidence, not deployment credentials.
+The historical source manifest pins `051f61a635fd4cc6fbb95a21f4f1e97d128ede15` on migration/legacy-sec-replacement, **5.4.6 build 16**, with byte/hash/Git-blob proofs and a Create-only synthetic inventory (8 frontend properties / 9 variables; 15 backend properties / 12 variables). It stores public source evidence, not deployment credentials.
 
 | Topic | Principal source files |
 | --- | --- |
@@ -730,7 +756,7 @@ The module is in production use; complete these remaining items without repeatin
 | --- | --- |
 | Build-16 code regression | Hosted frontend/backend, Portal and production-acceptance workflows passed; mapped-address regression reproduced and corrected. |
 | Four-node operation | Supplied reports show completed mesh; Heartbeat's current Overview shows all three peers synchronized. Verify each installation's own primary/Magic login and required application/HTML permissions after updating. |
-| Storage capacity | Heartbeat's 592 KiB ceiling and 157 outcomes need the PHP budget/saved-ceiling investigation and a safe small-vault retention plan. A code change is not yet released for this issue. |
+| Storage capacity | All four 8 MiB approvals verified on 26 December. Monitor ordinary write headroom and retained outcome count separately. |
 | Current production checks | Run Encrypted backup → Automated production checks → Run automated checks on each installation; retain its per-check result. |
 | Saved recovery material | Verify an actual separately saved encrypted package/key by restoring into an isolated disposable installation. Never run a test restore against a live vault. |
 | Magic outage acceptance | Confirm a fresh Magic passkey login when the primary route is unavailable, with separately retained console access. Do not change production certificate/router configuration merely to clear a module diagnostic. |
