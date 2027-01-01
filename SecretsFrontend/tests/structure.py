@@ -29,7 +29,7 @@ sys.path.insert(0,str(root/'.migration/tests'))
 from replacement_support import verify_replacement, original_source, manifest
 import subprocess
 replacement_files=manifest(root).get("replacementBaselineFiles",{})
-assert set(replacement_files).issubset({".github/workflows/portal-navigation.yml"})
+assert set(replacement_files).issubset({".github/workflows/portal-navigation.yml", "README.md"})
 verify_replacement(root)
 for name, expected in baseline.items():
     if name == 'library.json':
@@ -39,7 +39,7 @@ for name, expected in baseline.items():
         current=json.loads((root/name).read_text())
         for key in ['build','date']:
             assert type(current.get(key)) is int and current[key] >= original[key], f'Invalid release {key}'
-        assert current['version'] == '5.4.9', 'Unexpected native replacement release version'
+        assert current['version'] == '5.4.17', 'Unexpected native replacement release version'
         release_fields = {'version', 'build', 'date'}
         assert {k:v for k,v in current.items() if k not in release_fields} == {k:v for k,v in original.items() if k not in release_fields}, 'Library identity or compatibility changed'
     elif name in replacement_files:

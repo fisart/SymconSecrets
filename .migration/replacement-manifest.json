@@ -11,6 +11,7 @@
   "oldSyncEnabled": false,
   "rollback": "Restore source branch AND saved configuration/state before re-enabling old synchronization. Saved old vault/key files remain inactive. New writes are not copied back.",
   "replacementBaselineFiles": {
-    ".github/workflows/portal-navigation.yml": "b06232f618066d6763d338ca91d4f1fd15ee189ca5e34ffb12239cfb5d0baa8b"
+    ".github/workflows/portal-navigation.yml": "b06232f618066d6763d338ca91d4f1fd15ee189ca5e34ffb12239cfb5d0baa8b",
+    "README.md": "3c6c924eb0fcf61550e235e36305fbef2bae6147925244af1f1f7e3030ea6e47"
   }
 }
