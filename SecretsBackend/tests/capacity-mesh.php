@@ -28,7 +28,7 @@ try {
     ini_set('memory_limit','128M');
     foreach ([18262,31055,39686,18655] as $i=>$backend) {
         $dir = "$root/$i";
-        $id = SecretsBackendCodec::uuid();
+        $id = $i ? SecretsBackendCodec::uuid() : '4d7048f0-4ed0-4129-8300-af01d9d9d5f1';
         $binding = ['backend'=>$backend,'frontend'=>$i ? 600+$i : 50365,'origin'=>'https://mesh.example.test','privateACLConfirmed'=>true];
         $genesis = secGenesis($binding,$id);
         // Reproduce Test's saved ceiling with a real low-memory initialization.
@@ -42,8 +42,13 @@ try {
         $ops[$i] = new SecretsBackendNativeOperations($store,$peers[$i]);
         $ops[$i]->bindSession('fixture');
     }
+    ini_set('memory_limit','256M');
     $s = $stores[0];
+    $target = 8 * 1024 * 1024;
     secExpect($s->metadata()['capacityBytes']===950272,'Original 928 KiB bound changed before migration');
+    foreach (array_slice($stores, 1) as $unapproved) {
+        secRejectReason(static fn() => $unapproved->reviewCapacityExpansion(), 'not eligible for expansion');
+    }
     foreach ([[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]] as [$a,$b]) {
         $invite = $operation($a,['kind'=>'nativeInvite']);
         $operation($b,['kind'=>'nativePair','invitation'=>SecretsBackendNativePeer::invitationText($invite['invitation']),'name'=>'Peer '.$a]);
@@ -88,7 +93,7 @@ try {
         $fault->setValue($s,null);
         $reopened = new SecretsBackendNativeStore("$root/0/data","$root/0/keys",'runtime');
         $published = $point==='after_marker';
-        secExpect($reopened->metadata()['capacityBytes']===($published?4194304:950272),'Partial capacity publication');
+        secExpect($reopened->metadata()['capacityBytes']===($published?$target:950272),'Partial capacity publication');
         secExpect($reopened->operationStatus($commitId)['result']===($published?'COMMITTED':'UNKNOWN'),'Wrong commit outcome');
     }
     $commit();
@@ -99,7 +104,7 @@ try {
     secExpect($after['native']===$before['state']['native'],'Other native state changed');
     $pump();
     foreach ($stores as $i=>$other) {
-        secExpect($other->metadata()['capacityBytes']===($i?$oldPeers[$i]:4194304),'Capacity escaped the local vault');
+        secExpect($other->metadata()['capacityBytes']===($i?$oldPeers[$i]:$target),'Capacity escaped the local vault');
         $health = new SecretsBackendNativeHealth($other,$peers[$i]);
         for ($j=0;$j<3;$j++) $health->tick();
         $links = $health->statuses($other->read()['state']);
@@ -110,10 +115,10 @@ try {
     secExpect($reopened->metadata()['usedBytes']>950272,'A reopened vault could not exceed its old ceiling');
     secRejectReason(static fn()=>$s->change($s->head(),SecretsBackendCodec::uuid(),hash('sha256','reserve'),static function($x) use ($fill) {
         $x['vault']['revision']=SecretsBackendCodec::increment($x['vault']['revision']);
-        return $fill($x,2100000);
+        return $fill($x,5400000);
     }),'capacity reserve');
-    secRejectReason(static fn()=>$s->change($s->head(),SecretsBackendCodec::uuid(),hash('sha256','over'),static fn($x)=>$fill($x,3200000)),'capacity reached');
-    echo "PASS 928 KiB to 4 MiB, atomic recovery, refused peer retry, 12 verified directions, reserve and hard cap\n";
+    secRejectReason(static fn()=>$s->change($s->head(),SecretsBackendCodec::uuid(),hash('sha256','over'),static fn($x)=>$fill($x,7400000)),'capacity reached');
+    echo "PASS 928 KiB to 8 MiB, allowlisted vault, atomic recovery, refused peer retry, 12 verified directions, reserve and hard cap\n";
 } finally {
     $remove = static function($path) use (&$remove) {
         if (!is_dir($path) || is_link($path)) { if (file_exists($path) || is_link($path)) unlink($path); return; }

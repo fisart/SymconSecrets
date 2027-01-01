@@ -3,8 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/BootstrapFixture.php';
 
 // A private fixture with the same instance numbers. No real origin, credentials or installation.
-function IPS_GetName(int $id): string { return $id === 0 ? $GLOBALS['capacityRoot'] : ''; }
-$GLOBALS['capacityRoot'] = 'Test System Hermitage';
+function IPS_GetName(int $id): string { return $id === 0 ? 'Test System Hermitage' : ''; }
 $GLOBALS['moduleIDs'] = [50365=>SecretsBackend::FRONTEND,18262=>'{52165EDD-B2C0-40EC-8A59-42A97319B6E2}',700=>'{015A6EB8-D6E5-4B93-B496-0D3F77AE9FE1}'];
 $hooks = new IPSModule(700);
 $hooks->properties['Hooks'] = '[]';
@@ -36,22 +35,20 @@ $info = static fn(): array => json_decode($back->GetNativeInfo(),true,32,JSON_TH
 ini_set('memory_limit','32M');
 $login = secBootstrapInitialize($front,$request,$key,['backend'=>18262,'portal'=>0,'documentation'=>0,'theme'=>'system',
     'vaultDirectory'=>$root.'/secrets-native-data/18262','keyDirectory'=>$root.'/secrets-native-keys/18262','addPortalLink'=>false,'debugEnabled'=>false,
-    'privateACLConfirmed'=>true,'persistenceConfirmed'=>true]);
+    'privateACLConfirmed'=>true,'persistenceConfirmed'=>true], '4d7048f0-4ed0-4129-8300-af01d9d9d5f1');
 $request['cookie'] = explode(';',$login['cookie'])[0];
 $request['csrf'] = $login['data']['csrf'];
-// The 32M bootstrap budget varies with the allocator. Measure the saved ceiling at Test's existing 64M.
-ini_set('memory_limit','64M');
+// Use a raw byte limit so the deliberately low fixture budget is not raised by the mesh runtime policy.
+$lowMemory = (string)(64 * 1024 * 1024);
+ini_set('memory_limit',$lowMemory);
 $before = $info();
-$target = 4194304;
+$target = 8 * 1024 * 1024;
 secExpect($before['ready'] && $before['canExpandCapacity'] && $before['capacityBytes']<$target,'Expected a small initialized Test vault');
 $backup = $approve($prepare(['kind'=>'nativeBackup']));
 $op = ['kind'=>'nativeExpandCapacity','uploadId'=>$upload($backup['backup']),'recoveryKey'=>$backup['recoveryKey']];
 secReject(static fn()=>$prepare($op),'64 MiB runtime accepted');
-ini_set('memory_limit','128M');
+ini_set('memory_limit','256M');
 secExpect($info()['capacityBytes']===$before['capacityBytes'],'PHP memory alone changed the vault');
-$GLOBALS['capacityRoot'] = 'Hermitage Production';
-secReject(static fn()=>$prepare($op),'Wrong installation accepted');
-$GLOBALS['capacityRoot'] = 'Test System Hermitage';
 secReject(static fn()=>$prepare($op+['capacityBytes'=>$target]),'Caller supplied a capacity');
 secReject(static fn()=>$prepare(['kind'=>'nativeExpandCapacity']),'Missing backup accepted');
 secReject(static fn()=>$prepare(array_replace($op,['recoveryKey'=>SecretsBackendCodec::b64(random_bytes(32))])),'Wrong key accepted');
@@ -66,9 +63,9 @@ secExpect($plan['reviewSummary']['fromBytes']===$before['capacityBytes'],'64 MiB
 secExpect(($plan['reviewSummary']['toBytes']??0)===$target,'Missing reviewed capacity');
 secExpect(!str_contains(json_encode($plan),$backup['recoveryKey']),'Recovery key entered review metadata');
 secExpect($info()['capacityBytes']===$before['capacityBytes'],'Review alone migrated storage');
-ini_set('memory_limit','64M');
+ini_set('memory_limit',$lowMemory);
 secReject(static fn()=>$approve($plan),'Memory drop before approval was ignored');
-ini_set('memory_limit','128M');
+ini_set('memory_limit','256M');
 $plan = $prepare($op);
 $done = $approve($plan);
 secExpect(($done['capacityBytes']??0)===$target && $done['committed'],'Approval did not expand capacity');

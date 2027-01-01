@@ -42,9 +42,21 @@ function secBootstrapProof(SecretsFrontend $front,array &$request,array &$ctx,st
     if($r['status']!==200)throw new RuntimeException($action.': '.json_encode($r));
     foreach(['epoch','nonce','operation']as$k)if(isset($r['data'][$k]))$ctx[$k]=$r['data'][$k];return $r;
 }
-function secBootstrapInitialize(SecretsFrontend $front,array &$request,array $key,array $choice): array
+function secBootstrapInitialize(SecretsFrontend $front,array &$request,array $key,array $choice,?string $fixtureVaultId=null): array
 {
-    $front->OpenBootstrap($request['origin'],'',false,true);$ctx=secBootstrapCandidate($front,$request,$key);
+    $front->OpenBootstrap($request['origin'],'',false,true);
+    if ($fixtureVaultId !== null) {
+        $state = json_decode($front->buffers['Bootstrap'], true, 32, JSON_THROW_ON_ERROR);
+        // Use a fresh fixture intent so the original journal record remains immutable.
+        $state['intent'] = SecretsBackendCodec::b64(random_bytes(32));
+        $state['vault'] = $fixtureVaultId;
+        $journal = SecretsBootstrapJournal::forKernel(IPS_GetKernelDir());
+        $journal->locked(static fn() => $journal->write('intent-'.hash('sha256',$state['intent']), [
+            'intent'=>$state['intent'], 'frontend'=>$front->InstanceID, 'origin'=>$state['origin'], 'vault'=>$fixtureVaultId
+        ]));
+        $front->buffers['Bootstrap'] = SecretsBackendCodec::json($state);
+    }
+    $ctx=secBootstrapCandidate($front,$request,$key);
     $views=json_decode($front->GetBootstrapConsoleView(),true);$view=end($views);$front->ApproveBootstrapCandidate($view['candidate'],$view['digest'],$view['proof']);
     secBootstrapProof($front,$request,$ctx,'candidateStatus');
     $plan=secBootstrapProof($front,$request,$ctx,'planPreview',$choice)['data'];
