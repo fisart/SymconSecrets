@@ -6,6 +6,7 @@ class IPSModuleStrict extends IPSModule
     public int $parentApplies=0;
     public array $subscriptions=[];
     protected function RegisterMessage($sender,$message): void {$this->subscriptions[]=[$sender,$message];}
+    protected function LogMessage(string $message, int $severity): void {$GLOBALS['apiLogs'][]=['sender'=>$this->InstanceID,'message'=>$message,'severity'=>$severity];}
     public function ApplyChanges(): void {++$this->parentApplies;parent::ApplyChanges();}
     protected function RegisterVariableString($k,$n,$p='',$position=0): void {if(!array_key_exists($k,$this->values))parent::RegisterVariableString($k,$n,$p,$position);}
     protected function RegisterPropertyInteger($k,$v): void {if(!array_key_exists($k,$this->properties))parent::RegisterPropertyInteger($k,$v);}
@@ -23,6 +24,9 @@ function SECB_GetNativePortalLoginURL(int $id,string $path,string $server): stri
 function SECB_GetLegacyAPIStatus(int $id): string {return $GLOBALS['instances'][$id]->GetLegacyAPIStatus();}
 function IPS_GetName(int $id): string { return 'Retained instance '.$id; }
 function IPS_LogMessage(string $sender,string $message): void {$GLOBALS['apiLogs'][]=['sender'=>$sender,'message'=>$message];}
+const KL_MESSAGE = 10202;
+function IPS_ScriptExists(int $id): bool { return $id === 54321; }
+function IPS_GetScriptThread(int $id): array { return ['ScriptID' => $id === 4 ? 54321 : 0, 'FilePath' => 'SENSITIVE-SCRIPT-CANARY']; }
 function SEC_GetKeys(int $id): string {return $GLOBALS['instances'][$id]->GetKeys();}
 function SEC_GetSecret(int $id,string $ident): string {return $GLOBALS['instances'][$id]->GetSecret($ident);}
 function SEC_SetRecordFields(int $id,string $path,array $fields,string $scope): bool {return $GLOBALS['instances'][$id]->SetRecordFields($path,$fields,$scope);}
@@ -30,6 +34,10 @@ function SEC_IsPortalAuthenticated(int $id): bool {return $GLOBALS['instances'][
 function IPS_GetConfiguration(int $id): string {throw new RuntimeException('A retired manager configuration must never be consulted.');}
 class ReplacementReadyBackend extends IPSModule {public function GetNativeInfo():string{return json_encode(['initialized'=>true,'ready'=>true,'vaultId'=>'other-vault']);}}
 class ReplacementMeasuredBackend extends SecretsBackend {public int $infoCalls=0;public function GetNativeInfo():string{++$this->infoCalls;return parent::GetNativeInfo();}}
+class ReplacementApplicationCaller extends IPSModule
+{
+    public function ReadAtStartup(): string { return SEC_GetSecret(49800, 'SENSITIVE-RECORD-CANARY'); }
+}
 $checks=0;$ok=static function(bool $value,string $message)use(&$checks):void{secExpect($value,$message);++$checks;};
 $warnings=[];set_error_handler(static function(int $severity,string $message)use(&$warnings):bool{if($severity===E_USER_WARNING){$warnings[]=$message;return true;}return false;});
 $root=sys_get_temp_dir().'/sec-native-replacement-'.bin2hex(random_bytes(8));
@@ -91,6 +99,25 @@ try{
     $ok($a->timers['NativeBindingRetry']===5000,'Duplicate kernel event overrode backoff.');
     $a->RetryNativeBinding();
     $ok($a->timers['NativeBindingRetry']===10000&&SEC_GetSecret(49800,'Hikvision')===''&&$boundCalls===$calls&&$back->infoCalls===$infoCalls,'Recovering backend received metadata or application requests.');
+    $caller = new ReplacementApplicationCaller(56000);
+    $a->buffers['LegacyAPILogAt'] = (string)(time() - 61);
+    $ok($caller->ReadAtStartup() === '', 'The diagnostic changed the safe fallback.');
+    $entry = end($GLOBALS['apiLogs']);
+    $ok($entry['severity'] === KL_MESSAGE && str_contains($entry['message'], 'Method SEC_GetSecret. Caller: module ReplacementApplicationCaller::ReadAtStartup.'), 'Startup log omitted the module or method.');
+    $logged = count($GLOBALS['apiLogs']);
+    SEC_GetKeys(49800);
+    $ok(count($GLOBALS['apiLogs']) === $logged, 'Startup caller diagnostics bypassed the failure log throttle.');
+    $a->buffers['LegacyAPILogAt'] = (string)(time() - 61);
+    $GLOBALS['_IPS'] = ['THREAD' => 4];
+    SEC_GetKeys(49800);
+    unset($GLOBALS['_IPS']);
+    $entry = end($GLOBALS['apiLogs']);
+    $ok(str_contains($entry['message'], 'Method SEC_GetKeys. Caller: script #54321.'), 'Startup log did not identify the registered script.');
+    $a->buffers['LegacyAPILogAt'] = (string)(time() - 61);
+    SEC_GetKeys(49800);
+    $entry = end($GLOBALS['apiLogs']);
+    $ok(str_contains($entry['message'], 'Method SEC_GetKeys. Caller: unavailable.'), 'Startup log invented a caller without execution context.');
+    $ok(!str_contains(json_encode($GLOBALS['apiLogs'], JSON_THROW_ON_ERROR), 'CANARY'), 'Startup log disclosed record names, values or script text.');
     $back->status=102;$a->RetryNativeBinding();$a->MessageSink(0,0,IPS_KERNELMESSAGE,[KR_READY]);
     $ok($a->status===102&&$a->timers['NativeBindingRetry']===0&&$a->parentApplies===$parentApplies&&$back->infoCalls===$infoCalls+1&&$a->attributes['NativeBackendBinding']===$pin,'Automatic recovery changed binding or restarted the lifecycle.');
     $GLOBALS['testRunlevel']=10102;$a->ApplyChanges();$GLOBALS['testRunlevel']=KR_READY;$a->RetryNativeBinding();

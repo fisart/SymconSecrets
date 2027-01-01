@@ -133,6 +133,42 @@ class SecretsManager extends IPSModuleStrict
         $this->SetBuffer('LegacyAPILastFailure',json_encode(['method'=>$method,'code'=>$code,'at'=>time()],JSON_THROW_ON_ERROR));
         $lock='SEC.LegacyAPILog.'.$this->InstanceID;if(!IPS_SemaphoreEnter($lock,1))return;
         try{if((int)$this->GetBuffer('LegacyAPILogAt')>time()-60)return;$this->SetBuffer('LegacyAPILogAt',(string)time());
+            if ($code === 'BACKEND_NOT_READY') {
+                $caller = 'unavailable';
+                foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 16) as $frame) {
+                    $class = $frame['class'] ?? '';
+                    $function = $frame['function'] ?? '';
+                    if ($class !== self::class && (is_subclass_of($class, IPSModule::class) || is_subclass_of($class, IPSModuleStrict::class))
+                        && preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', str_replace('\\', '', $class))
+                        && preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $function)) {
+                        $caller = 'module ' . $class . '::' . $function;
+                        break;
+                    }
+                    // Only extract the numeric ID from a registered script path.
+                    if (preg_match('~(?:^|/)scripts/([0-9]{5})\.ips\.php\z~', str_replace('\\', '/', $frame['file'] ?? ''), $match)
+                        && IPS_ScriptExists((int)$match[1])) {
+                        $caller = 'script #' . $match[1];
+                        break;
+                    }
+                }
+                if ($caller === 'unavailable') {
+                    $context = $GLOBALS['_IPS'] ?? [];
+                    $script = (int)($context['SELF'] ?? 0);
+                    if ($script <= 0 || !IPS_ScriptExists($script)) {
+                        $thread = (int)($context['THREAD'] ?? 0);
+                        if ($thread > 0 && function_exists('IPS_GetScriptThread')) {
+                            try {
+                                $script = (int)(IPS_GetScriptThread($thread)['ScriptID'] ?? 0);
+                            } catch (Throwable $ignored) {
+                                $script = 0;
+                            }
+                        }
+                    }
+                    if ($script > 0 && IPS_ScriptExists($script)) $caller = 'script #' . $script;
+                }
+                $this->LogMessage('Application read refused (BACKEND_NOT_READY). Method SEC_' . $method . '. Caller: ' . $caller . '.', KL_MESSAGE);
+                return;
+            }
             if(function_exists('IPS_LogMessage'))IPS_LogMessage('SecretsManager '.$this->InstanceID,'Application read refused ('.$code.'). Run SEC_GetReplacementInfo('.$this->InstanceID.'); fallback values do not prove an empty vault.');
         }catch(Throwable $ignored){}finally{IPS_SemaphoreLeave($lock);}
     }
